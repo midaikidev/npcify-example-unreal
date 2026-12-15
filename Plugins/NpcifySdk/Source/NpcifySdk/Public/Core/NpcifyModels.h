@@ -221,6 +221,9 @@ namespace Npcify
         std::string IdleAnimationId = "idle";
         bool bAllowCustomReply = true;
         bool bSpeechInputEnabled = false;
+        /** The open microphone is permitted (the owner's hands-free switch with effective voice input). */
+        bool bHandsFreeEnabled = false;
+        bool bServerRenderingEnabled = false;
         bool bBakedConversationEnabled = false;
         int BakedConversationRevision = 0;
         bool bRealtimeMotionEnabled = false;
@@ -229,6 +232,10 @@ namespace Npcify
         bool bSdkMemoryEnabled = false;
         std::vector<FNpcifyAvatarAnimationInfo> Animations;
         std::vector<FNpcifyVariantSummary> Variants;
+        /** The model of the character. A missing model means: the character is offline. */
+        std::string VrmId;
+        bool bModelMissing = false;
+        bool bR18 = false;
     };
 
     struct FStagingTimeline

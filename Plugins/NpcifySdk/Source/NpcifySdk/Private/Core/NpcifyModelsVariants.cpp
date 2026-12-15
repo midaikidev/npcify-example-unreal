@@ -141,6 +141,8 @@ namespace Npcify
         Info.IdleAnimationId = ReadString(MapVal, "idleAnimationId", "idle");
         Info.bAllowCustomReply = ReadBool(MapVal, "allowCustomReply", true);
         Info.bSpeechInputEnabled = ReadBool(MapVal, "speechInputEnabled", false);
+        Info.bHandsFreeEnabled = ReadBool(MapVal, "handsFreeEnabled", false);
+        Info.bServerRenderingEnabled = ReadBool(MapVal, "serverRenderingEnabled", false);
         Info.bBakedConversationEnabled = ReadBool(MapVal, "bakedConversationEnabled", false);
         Info.BakedConversationRevision = static_cast<int>(ReadInt(MapVal, "bakedConversationRevision", 0));
         Info.bRealtimeMotionEnabled = ReadBool(MapVal, "realtimeMotionEnabled", false);
@@ -193,6 +195,11 @@ namespace Npcify
                 }
             }
         }
+
+        // The model of the character (the model loader of the engine SDKs).
+        Info.VrmId = ReadString(MapVal, "vrmId");
+        Info.bModelMissing = ReadBool(MapVal, "modelMissing", false);
+        Info.bR18 = ReadBool(MapVal, "r18", false);
         return Info;
     }
 

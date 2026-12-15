@@ -1,7 +1,7 @@
 {
   "FileVersion": 3,
-  "Version": 17,
-  "VersionName": "0.12.1",
+  "Version": 18,
+  "VersionName": "0.12.2",
   "FriendlyName": "Npcify Unreal SDK",
   "Description": "Npcify AI character SDK for Unreal Engine 5 with NPCP binary performance streaming, offline baked conversations, VRM/ARKit morph-target facial expressions, viseme lip-sync, skeletal animation, LookAt gaze tracking, 3D spatial audio, and sight of the game view.",
   "Category": "AI",

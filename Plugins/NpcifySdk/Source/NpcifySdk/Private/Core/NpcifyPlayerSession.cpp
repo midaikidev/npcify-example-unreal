@@ -117,10 +117,12 @@ namespace Npcify
         const int64_t Now = NowMs();
         NextConnect = Now + RetryDelayMs(1);
         // A line that waited for its result goes again; the server gives the running or the
-        // stored turn with no second charge.
+        // stored turn with no second charge. A line that waits for its next try keeps its time and
+        // takes the loss as its last cause.
         for (auto& Pair : Lines)
         {
             if (Pair.second.AckId >= 0) Lose(Pair.second, Now, Failure);
+            else Pair.second.Failure = Failure;
         }
     }
 
