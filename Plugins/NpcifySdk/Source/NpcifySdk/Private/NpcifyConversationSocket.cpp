@@ -44,6 +44,7 @@ void FNpcifyConversationSocket::Join(const FString& InConversationId, TFunction<
         }
         return;
     }
+    if (!DesiredConversationId.IsEmpty() && DesiredConversationId != ConversationId) Leave();
     DesiredConversationId = ConversationId;
     if (IsJoined(ConversationId))
     {
@@ -90,11 +91,8 @@ void FNpcifyConversationSocket::Leave()
     FailedConversationId.Empty();
     // An explicit leave also allows a refused conversation to try again.
     RefusedConversationId.Empty();
-    if (Session.IsValid())
-    {
-        Session->Leave();
-    }
-    FinishWaiters(false);
+    Player.Clear();
+    Shutdown(false);
 }
 
 void FNpcifyConversationSocket::SendSightFrame(const Npcify::FSightFrameRequest& Request, TFunction<void(const Npcify::FSightAck&)> Done)
@@ -138,6 +136,7 @@ void FNpcifyConversationSocket::Open()
 {
     const TWeakPtr<FNpcifyConversationSocket> Weak = AsShared();
     Session = MakeUnique<Npcify::FNpcifyConversationSession>(ApiToken);
+    Session->Player = &Player;
     Session->SendText = [Weak](const std::string& Text)
     {
         const TSharedPtr<FNpcifyConversationSocket> Self = Weak.Pin();
@@ -288,6 +287,7 @@ void FNpcifyConversationSocket::Shutdown(bool bReconnect)
         }
         Socket.Reset();
     }
+    Player.Disconnected();
     Session.Reset();
     BinaryBuffer.Reset();
     FinishWaiters(false);
@@ -308,6 +308,8 @@ void FNpcifyConversationSocket::Shutdown(bool bReconnect)
 bool FNpcifyConversationSocket::Tick(float)
 {
     const double Now = FPlatformTime::Seconds();
+    if (!RefusedConversationId.IsEmpty()) Player.Refuse(TCHAR_TO_UTF8(*RefusedConversationId));
+    Player.Tick(Session.Get());
     if (SightWaits.Num() > 0)
     {
         FinishSightFrames(Npcify::SightCodes::Timeout, true);
@@ -369,8 +371,6 @@ bool FNpcifyConversationSocket::Tick(float)
 
 void FNpcifyConversationSocket::FinishWaiters(bool bJoined)
 {
-    // A failed join (or a lost connection) marks the conversation as failing, so turns stop
-    // waiting for it while the socket reconnects in the background.
     if (bJoined)
     {
         FailedConversationId.Empty();

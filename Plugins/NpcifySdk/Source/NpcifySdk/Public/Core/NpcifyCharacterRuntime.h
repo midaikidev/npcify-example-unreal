@@ -102,9 +102,9 @@ namespace Npcify
 
         /**
          * Replies that play while they stream (docs/streaming_reply.md), in
-         * NpcifyCharacterRuntimeStream.cpp. Call BeginStreamTurn with the Idempotency-Key of a
+         * NpcifyCharacterRuntimeStream.cpp. Call BeginStreamTurn with the request ID of a
          * turn request when the conversation stream has joined, pass the turn events of
-         * conversations:stream to HandleStreamEvent, then the HTTP result to HandleTurnResult or
+         * conversations:stream to HandleStreamEvent, then the line result to HandleTurnResult or
          * the failure to HandleTurnFailure.
          */
         /**
@@ -127,12 +127,12 @@ namespace Npcify
          */
         bool HandleTurnResult(const std::string& TaskId, const FStagingResultPayload& Result, uint64_t* OutPlaySequence = nullptr);
         /**
-         * Plays the HTTP result of a turn as a whole, unless a newer reply started after
+         * Plays the line result of a turn as a whole, unless a newer reply started after
          * HandleTurnResult (for example while its audio downloaded). Sequence 0 always plays.
          */
         bool PlayTurnStaging(const FStagingResultPayload& Staging, uint64_t Sequence);
         /**
-         * The HTTP request of a turn failed. True when the stream delivered the whole reply and its
+         * The player line of a turn failed. True when the stream delivered the whole reply and its
          * options: the reply plays on, and the failure is no error of the turn.
          */
         bool HandleTurnFailure(const std::string& TaskId);

@@ -37,7 +37,7 @@ namespace Npcify
         None,
         /** The game stopped the speech (StopSpeaking, a new conversation). */
         Game,
-        /** A newer reply plays, or the HTTP result plays as a whole. */
+        /** A newer reply plays, or the line result plays as a whole. */
         Superseded,
         /** The SDK refused a revision that changed published dialogue. */
         Rejected,
@@ -48,7 +48,7 @@ namespace Npcify
     /**
      * One reply that plays while the server makes it (docs/streaming_reply.md): the numbered
      * timeline revisions of conversations:stream, the MP3 chunks of each speech block, the reply
-     * options, and the reconciliation with the HTTP result. A revision only adds dialogue, and
+     * options, and the reconciliation with the line result. A revision only adds dialogue, and
      * only the last (pending) speech block can grow; a revision that changes published dialogue
      * fails the turn and throws std::runtime_error.
      */
@@ -58,7 +58,7 @@ namespace Npcify
         static constexpr const char* ChangedDialogueMessage = "A staging revision changed published dialogue.";
 
         /**
-         * TaskId is the Idempotency-Key of the turn request; the server uses it as the task ID.
+         * TaskId is the request ID of the turn request; the server uses it as the task ID.
          * Sequence: the order of the request (0: a new number).
          */
         explicit FNpcifyStreamTurn(const std::string& TaskId, uint64_t Sequence = 0);
@@ -69,14 +69,14 @@ namespace Npcify
         const std::string& GetTaskId() const { return TaskId; }
         /** Later turns have higher numbers. */
         uint64_t GetSequence() const { return Sequence; }
-        /** The staging that plays: revisions add to it, and the HTTP result completes it. */
+        /** The staging that plays: revisions add to it, and the line result completes it. */
         const std::shared_ptr<FStagingResultPayload>& GetPayload() const { return Payload; }
 
-        /** A timeline revision arrived: the stream plays this reply, not the HTTP result. */
+        /** A timeline revision arrived: the stream plays this reply, not the line result. */
         bool HasTimeline() const { return bHasTimeline; }
-        /** The dialogue is complete (the staging event or the HTTP result). */
+        /** The dialogue is complete (the staging event or the line result). */
         bool IsComplete() const { return bComplete; }
-        /** The options and the text are known (the options event or the HTTP result). */
+        /** The options and the text are known (the options event or the line result). */
         bool HasFinal() const { return bHasFinal; }
         ENpcifyTurnStop GetStopReason() const { return StopReason; }
         bool IsFailed() const { return StopReason == ENpcifyTurnStop::Failed || StopReason == ENpcifyTurnStop::Rejected; }
@@ -89,7 +89,7 @@ namespace Npcify
          * keeps it, so that the runtime can raise the end.
          */
         bool bEndPending = false;
-        /** The HTTP request of the turn finished (result or failure). */
+        /** The player line of the turn finished (result or failure). */
         bool bRequestClosed = false;
         /** Milestones already in the notes of the stream: 1 the first revision, 2 the first audio. */
         int Noted = 0;
@@ -111,7 +111,7 @@ namespace Npcify
         void ExpectRerun() { bRerunExpected = true; }
 
         /**
-         * Applies the HTTP result. Returns false when the result plays as a whole: no revision
+         * Applies the line result. Returns false when the result plays as a whole: no revision
          * arrived, the server failed the stream, or after a retry the result does not continue the
          * published dialogue (a rerun whose events did not arrive). A turn that the game stopped or
          * that a newer reply replaced does not play again: it takes the complete staging of the
@@ -142,7 +142,7 @@ namespace Npcify
 
         /** A pause, silent speech, or speech whose audio bytes are complete. */
         static bool HasPlayableAudio(const FStagingDialogueBlock& Block);
-        /** The server lowercases the Idempotency-Key that it uses as the task ID. */
+        /** The server lowercases the request ID that it uses as the task ID. */
         static std::string NormalizeTaskId(std::string TaskId);
 
     private:

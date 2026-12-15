@@ -22,6 +22,8 @@ public:
     FNpcifyConversationSocket(const std::string& BaseUrl, const std::string& ApiToken);
     ~FNpcifyConversationSocket();
 
+    Npcify::FNpcifyPlayerSession Player{"unreal"};
+
     /** A stream event of the joined conversation. */
     TFunction<void(const Npcify::FNpcifyMsgPackValue&)> OnStreamEvent;
     TFunction<void(const FString&)> OnLog;

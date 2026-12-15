@@ -355,7 +355,6 @@ void UNpcifyCharacterComponent::ResetConversation()
     Runtime->ResetConversationState();
     if (StreamSocket.IsValid()) StreamSocket->Leave();
     LiveMotionPreparedConversation.Empty();
-    StreamJoinGivenUp.Empty();
 }
 
 void UNpcifyCharacterComponent::SetEmotion(const FString& Expression, float Weight)
@@ -487,7 +486,6 @@ void UNpcifyCharacterComponent::RebuildRuntime()
     ResetSight();
     StreamSocket.Reset();
     LiveMotionPreparedConversation.Empty();
-    StreamJoinGivenUp.Empty();
     bLiveMotionInfoKnown = false;
     Runtime->OnMotionTrackRequested = [this](const std::string& StagingId, const Npcify::FStagingMotionTrack& Track)
     {

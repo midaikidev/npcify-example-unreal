@@ -7,6 +7,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
+#include "NpcifyRequestAuth.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Misc/EngineVersionComparison.h"
 #include "ReferenceSkeleton.h"
@@ -91,16 +92,6 @@ namespace
             }
         }
         return false;
-    }
-
-    void SetLiveMotionAuthHeaders(const TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& Request, const std::string& Token)
-    {
-        if (!Token.empty())
-        {
-            const FString TokenStr = UTF8_TO_TCHAR(Token.c_str());
-            Request->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("Bearer %s"), *TokenStr));
-            Request->SetHeader(TEXT("X-API-Token"), TokenStr);
-        }
     }
 
     FQuat ToQuat(const Npcify::FNpcifyQuat& Q)
@@ -192,7 +183,7 @@ void UNpcifyCharacterComponent::PrepareLiveMotion()
     Request->SetVerb(TEXT("POST"));
     Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
     Request->SetHeader(TEXT("Accept"), TEXT("application/json"));
-    SetLiveMotionAuthHeaders(Request, Runtime->GetOptions().ResolvedToken());
+    SetNpcifyRequestAuth(Request, Runtime->GetOptions().ResolvedToken());
     Request->SetContentAsString(FString::Printf(TEXT("{\"capabilities\":[\"%s\"]}"), UTF8_TO_TCHAR(Npcify::FNpcifyMotionFrames::Capability)));
     Request->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
     {

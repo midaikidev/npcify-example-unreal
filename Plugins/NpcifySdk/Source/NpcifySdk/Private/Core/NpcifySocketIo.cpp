@@ -85,16 +85,14 @@ namespace Npcify
         size_t FindValue(const std::string& Json, const std::string& Key)
         {
             const std::string Token = "\"" + Key + "\"";
-            size_t Index = Json.find(Token);
-            if (Index == std::string::npos)
+            size_t Index = 0;
+            do
             {
-                return std::string::npos;
-            }
-            Index = SkipSpace(Json, Index + Token.size());
-            if (Index >= Json.size() || Json[Index] != ':')
-            {
-                return std::string::npos;
-            }
+                Index = Json.find(Token, Index);
+                if (Index == std::string::npos) return Index;
+                Index = SkipSpace(Json, Index + Token.size());
+            } while (Index < Json.size() && Json[Index] != ':');
+            if (Index == Json.size()) return std::string::npos;
             return SkipSpace(Json, Index + 1);
         }
     }
@@ -425,6 +423,7 @@ namespace Npcify
         case 1:
             return false;
         case 3:
+            if (Player && Player->Ack(Packet.AckId, Packet.Json)) return true;
             if (Packet.AckId >= 0 && Packet.AckId != JoinAckId && OnAck)
             {
                 OnAck(Packet.AckId, Packet.Json);
@@ -456,6 +455,11 @@ namespace Npcify
         case 2:
         {
             const std::string EventName = FNpcifySocketIo::ReadEventName(Packet.Json);
+            if (Player && EventName.compare(0, 6, "actor:") == 0)
+            {
+                Player->Event(EventName, Packet.Json);
+                return true;
+            }
             if (EventName == "sight_observation")
             {
                 if (OnSightObservation)
@@ -495,6 +499,7 @@ namespace Npcify
         {
             FBinaryEvent Event;
             Event.Name = Packet.SocketType == 5 ? FNpcifySocketIo::ReadEventName(Packet.Json) : std::string();
+            if (Event.Name == "actor:line_result") Event.LineHeader = Packet.Json;
             Event.Expected = Packet.Attachments;
             if (Event.Expected <= 0)
             {
@@ -554,6 +559,11 @@ namespace Npcify
     void FNpcifyConversationSession::Dispatch(FBinaryEvent Binary)
     {
         const std::vector<std::vector<uint8_t>>& Parts = Binary.Parts;
+        if (Player && !Binary.LineHeader.empty() && Parts.size() == 1)
+        {
+            Player->Event(Binary.Name, Binary.LineHeader, Parts[0]);
+            return;
+        }
         if (Binary.Name != "conversations:stream" || Parts.size() != 1 || !OnStreamEvent)
         {
             return;

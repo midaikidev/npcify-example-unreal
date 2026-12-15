@@ -5,7 +5,7 @@
 #include <exception>
 
 // Replies that play while the server makes them (docs/streaming_reply.md): each published
-// dialogue prefix of conversations:stream plays when the audio of its blocks is ready; the HTTP
+// dialogue prefix of conversations:stream plays when the audio of its blocks is ready; the line
 // result completes the reply and plays as a whole only when no revision arrived.
 
 namespace Npcify
@@ -85,7 +85,7 @@ namespace Npcify
         case ENpcifyStreamChange::Restarted:
             return;
         case ENpcifyStreamChange::Failed:
-            // The HTTP request fails too and reports the error.
+            // The player line fails too and reports the error.
             NoteTurn(*Turn, "the server stopped the turn");
             EndTurn(Turn, ENpcifyTurnStop::Failed);
             return;
@@ -144,7 +144,7 @@ namespace Npcify
         if (bOwned && Turn->IsStopped())
         {
             // The game stopped the reply, or a newer reply replaced it: the result does not play.
-            NoteTurn(*Turn, "the HTTP result of a stopped reply does not play");
+            NoteTurn(*Turn, "the line result of a stopped reply does not play");
             ForgetClosedTurns();
             SettleThinking(*Turn);
             return true;
@@ -155,7 +155,7 @@ namespace Npcify
             // not arrive: it plays as a whole, unless a newer reply plays already. A first run
             // that plays stops. Late events of this turn are ignored.
             const bool bNewest = Turn->GetSequence() >= PlayedSequence;
-            NoteTurn(*Turn, bNewest ? "the HTTP result plays as a whole" : "a newer reply plays: the HTTP result does not");
+            NoteTurn(*Turn, bNewest ? "the line result plays as a whole" : "a newer reply plays: the line result does not");
             const FStoppedSpeech Stop = PlayingTurn == Turn ? StopPlayingTurn(ENpcifyTurnStop::Superseded) : FStoppedSpeech();
             Turn->Stop(ENpcifyTurnStop::Superseded);
             ForgetClosedTurns();
@@ -175,7 +175,7 @@ namespace Npcify
             Report(Stop);
             return false;
         }
-        NoteTurn(*Turn, "the HTTP result completes the streamed reply");
+        NoteTurn(*Turn, "the line result completes the streamed reply");
         PumpTurn(Turn);
         ForgetClosedTurns();
         return true;

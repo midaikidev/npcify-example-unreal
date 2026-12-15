@@ -11,6 +11,7 @@
 #include "HAL/PlatformTime.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
+#include "NpcifyRequestAuth.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Misc/ScopeLock.h"
 #include "Serialization/JsonReader.h"
@@ -74,16 +75,6 @@ namespace
             Out.push_back(ToCore(Mode));
         }
         return Out;
-    }
-
-    void SetAuthHeaders(const TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& Request, const std::string& Token)
-    {
-        if (!Token.empty())
-        {
-            const FString TokenStr = UTF8_TO_TCHAR(Token.c_str());
-            Request->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("Bearer %s"), *TokenStr));
-            Request->SetHeader(TEXT("X-API-Token"), TokenStr);
-        }
     }
 
     FString DescribeFailure(const FString& Prefix, const FHttpResponsePtr& Response)
@@ -178,7 +169,7 @@ void UNpcifyCharacterComponent::CheckInputModesWithCharacter(TFunction<void()> O
     ));
     Request->SetVerb(TEXT("GET"));
     Request->SetHeader(TEXT("Accept"), TEXT("application/json"));
-    SetAuthHeaders(Request, Runtime->GetOptions().ResolvedToken());
+    SetNpcifyRequestAuth(Request, Runtime->GetOptions().ResolvedToken());
     TWeakObjectPtr<UNpcifyCharacterComponent> WeakThis(this);
     const int32 Generation = ConversationGeneration;
     Request->OnProcessRequestComplete().BindLambda(
@@ -488,7 +479,7 @@ void UNpcifyCharacterComponent::SendSpeechRequest(TArray<uint8> Wav, bool bSend)
     Request->SetVerb(TEXT("POST"));
     Request->SetHeader(TEXT("Content-Type"), TEXT("audio/wav"));
     Request->SetHeader(TEXT("Accept"), TEXT("application/json"));
-    SetAuthHeaders(Request, Runtime->GetOptions().ResolvedToken());
+    SetNpcifyRequestAuth(Request, Runtime->GetOptions().ResolvedToken());
     Request->SetContent(MoveTemp(Wav));
     TWeakObjectPtr<UNpcifyCharacterComponent> WeakThis(this);
     const int32 Generation = ConversationGeneration;

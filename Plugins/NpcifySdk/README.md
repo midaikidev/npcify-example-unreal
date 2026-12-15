@@ -14,12 +14,12 @@ Unreal Engine 5 C++ & Blueprint plugin (`NpcifySdk.uplugin`) for embedding Npcif
   - Live motion: the generated body motion of each reply on a VRM skeleton, and `PrepareLiveMotion()`. See [Live Motion](#live-motion).
   - Streamed replies: a reply starts to play when the audio of its first block is complete, before the reply is complete. See [Streamed Replies](#streamed-replies).
   - Sight: the character sees the game viewport, a render target or a scene capture, and its replies use what it sees. See [Sight](#sight).
-  - SDK player memory: `MemoryIdentifier` / `SetMemoryIdentifier` / `GetMemoryIdentifier` isolates memories per player when **SDK Player Memory** is enabled in **Export → Unreal**, or shares the character owner's **Dashboard → Memory** bucket when left empty.
+  - SDK player memory: `MemoryIdentifier` / `SetMemoryIdentifier` / `GetMemoryIdentifier` isolates memories per player when **SDK Player Memory** is enabled in **Export → Unreal**, or shares the character owner's **Dashboard → Memory** bucket when left empty (facts only; earlier chats are remembered only for a non-empty ID). Give each player a stable ID and start a new conversation when the player changes.
   - Fine-grained control: `LookAtActor`, `LookAtComponent`, `LookAtLocation`, `ClearLookAt`, `PlayAnimation`, `SetEmotion`, `PlayExpressionCue`, `Speak`, `Reply`, `StartBakedConversation`, `GetBoneTransform`, `GetMouthOpenness`.
 
 ## Installation
 
-Download the latest plugin archive from `https://npcify.ai/sdk/unreal/latest` (or a specific version from `https://npcify.ai/sdk/unreal/app/0.10.0`) and extract it into your Unreal project's `Plugins/NpcifySdk` directory:
+Download the latest plugin archive from `https://npcify.ai/sdk/unreal/latest` (or a specific version from `https://npcify.ai/sdk/unreal/app/0.11.0`) and extract it into your Unreal project's `Plugins/NpcifySdk` directory:
 
 ```bash
 mkdir -p Plugins/NpcifySdk
@@ -54,17 +54,26 @@ void AMyNpcCharacter::BeginPlay()
 ## Speech Audio and Conversations
 
 - Speech audio arrives as MPEG bytes (baked conversations and streamed replies)
-  or as a signed URL (the HTTP result of a turn). The component downloads URL
+  or as a signed URL (the Actor result of a turn). The component downloads URL
   audio before the block or the staging starts and decodes MPEG with the
   bundled [minimp3](https://github.com/lieff/minimp3) (CC0) into a
   `USoundWaveProcedural`. WAV and raw PCM bytes also play.
-- Live requests send the same JSON bodies as the Web and Unity SDKs and accept
-  NPCP responses. Retries keep one RFC 4122 `Idempotency-Key`.
+- Since 0.11.0 all online turns use the [Actor Protocol](../../docs/actor-protocol.md).
+  The shared C++ player keeps the request ID when it reconnects.
 - `ResetConversation()` stops speech and ignores late responses of the previous
   conversation. `OnConversationEnded` fires when the player picks an ending
   option of a baked conversation.
 - `OnAnimationRequested(AnimationId, bLoop)` reports the animation cues of a
-  staging; play them with your own animation assets.
+  staging; play them with your own animation assets. `bLoop` is true for the
+  idle animation and for an animation that was made as a loop; play every
+  other animation once. When you repeat a clip that ends in another pose than
+  it starts, crossfade into the next cycle: a plain repeat jumps.
+- The download URL of the character's idle animation
+  (`/avatars/:id/animations/:idleAnimationId/download-url`) gives a copy of
+  the VRMA that loops without a jump: when the clip ends in another pose than
+  it starts (a gesture), its last quarter (at most one second) goes back to
+  its first pose with its first velocity. Import that file for the looping
+  idle asset. The other animations come as they are.
 
 ## Streamed Replies
 
@@ -73,14 +82,21 @@ Since 0.6.0 a reply plays while the server makes it, as in the Web SDK
 dialogue block plays when its audio is complete; the next blocks follow without
 a gap and without a repeated block.
 
-- **Transport:** the component joins the conversation stream (Socket.IO over the
-  engine's `WebSockets` module) when the conversation starts. A turn waits for
-  the join for 3 s at most.
+- **Actor Protocol** — Join the conversation room and connect a player
+  before sending a line. The result arrives as an NPCP staging on
+  `actor:line_result`. A lost socket or session (`actor:error`, a `stopped`
+  status, the receipt `not_current`) and a busy turn (409, 502 to 504) send the
+  line again with the same UUID and parent staging. The line ends with its
+  result, a refusal (`ACTOR_LINE_TOO_LONG`, `ACTOR_LINE_REFUSED`,
+  `ACTOR_ACCESS_DENIED`), a leave of the conversation (`ACTOR_SESSION_CLOSED`),
+  or the time bounds of the Web SDK: 120 s from the send (`ACTOR_LINE_TIMEOUT`),
+  25 s for a refused connect or a busy turn
+  ([ADR 0018](../../docs/adr/0018-player-session-availability.md)).
 - **Audio:** the speech of a block arrives as MP3 chunks. When the chunks of a
   block are complete, the block can start (minimp3 decodes it). The last block
   can play while the server still aligns its lip-sync: later revisions add to
   its visemes and text timing. A block whose chunks did not arrive plays the
-  stored audio of the HTTP result.
+  stored audio of the Actor result.
 - **Clock:** while the server aligns the last block, its estimated end can come
   before the end of its audio. The block then plays to the end of the audio that
   minimp3 decoded: the staging clock, and with it the live motion frames, runs
@@ -95,15 +111,15 @@ a gap and without a repeated block.
 - **Events:** `OnSpeechStart` fires when the first block plays, with the text
   known at that time. `OnSpeechEnd` fires once, after the last block and when
   the reply options are known, so `GetCurrentReplyOptions()` gives them.
-- **Fallback:** without the stream (no join in time, a lost connection, an older
-  server) the reply plays after its HTTP result, as before 0.6.0.
-  `StopSpeaking()` stops a streamed reply for good.
+- **Recovery** — After a disconnect, the player rejoins the conversation.
+  A stored reply can play from its final result without any streamed blocks.
+  `StopSpeaking()` stops the current playback.
 - **Failures:** the failed request is the failure of the turn, and `OnError`
   reports it. An `error` event of the stream only stops the reply earlier; the
   server does not send one for every failure. When the component retries the
   request and the server runs the turn again, the new run plays from its start.
   An older reply never plays over a newer one.
-- **Options:** `bStreamReplies` turns streaming off. The log category
+- **Options:** `bStreamReplies` disables early playback. All live turns still use Actor Protocol. The log category
   `LogNpcifyStream` reports when the first revision, the first audio and the
   playback of each streamed reply came, and the audio length of a pending block.
 - **Own integrations:** a host of `FNpcifyCharacterRuntime` that plays the audio
@@ -197,18 +213,9 @@ prepared animation clips (`OnAnimationRequested`).
   `GetLiveMotionStats(StagingId, ...)` (frames received and played, the staging
   time of the first played frame), `OnLiveMotionFrames` and
   `GetHumanoidBoneName(VrmBone)`.
-- **Transport:** the frames come on the conversation stream (Socket.IO over the
-  engine's `WebSockets` module), with the streamed reply. A turn declares the
-  frames only when the stream has joined the conversation, and waits for the
-  join for 3 s at most.
-  After that time, or at once while the stream fails, the turn plays the
-  prepared clips and the stream connects again in the background, with a wait
-  of at most 10 s between attempts while the component lives. When the server
-  refuses the conversation (for example after you rotate the API key), the
-  stream stops its attempts for that conversation, and the turns keep the
-  prepared clips until the next conversation (`ResetConversation` or another
-  conversation ID). The refusal of a conversation that you left while the
-  server checked it does not stop the next conversation.
+- **Transport** — Motion frames share the conversation socket with the
+  player line and its streamed reply. A refusal stops reconnect attempts
+  for the named conversation.
 
 ## Appearance Variants
 
@@ -238,7 +245,7 @@ mesh (SDK 0.8.1 and later):
 
 ## Sight
 
-When the owner of a character turns **sight** on in its Sight tab, the
+When the owner of a character turns **sight** on in its Vision tab, the
 character can see: the component sends frames of the game view on the
 conversation stream, the server describes each frame with the owner's vision
 provider, and the character reads the observations of the last 60 s in its

@@ -31,6 +31,10 @@ void UNpcifyCharacterComponent::JoinConversationStream(const FString& Conversati
     {
         StreamSocket = MakeShared<FNpcifyConversationSocket>(Runtime->GetOptions().BaseUrl, Runtime->GetOptions().ResolvedToken());
         TWeakObjectPtr<UNpcifyCharacterComponent> WeakThis(this);
+        StreamSocket->Player.OnRetry = [WeakThis](const std::string& Key)
+        {
+            if (WeakThis.IsValid() && WeakThis->Runtime.IsValid()) WeakThis->Runtime->NoteTurnRetry(Key);
+        };
         StreamSocket->OnStreamEvent = [WeakThis](const Npcify::FNpcifyMsgPackValue& Event)
         {
             if (WeakThis.IsValid())

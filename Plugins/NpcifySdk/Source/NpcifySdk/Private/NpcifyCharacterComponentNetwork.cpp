@@ -2,9 +2,9 @@
 
 #include "NpcifyConversationSocket.h"
 
-#include "Containers/Ticker.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
+#include "NpcifyRequestAuth.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
@@ -12,14 +12,11 @@
 #include "Serialization/JsonWriter.h"
 #include "Misc/Guid.h"
 
-// HTTP requests of UNpcifyCharacterComponent: live conversations and speech audio downloads.
+// Create the conversation and send player lines.
 
 namespace
 {
-    /** The longest time that a turn waits for the conversation stream to join. */
-    constexpr float TurnJoinWaitSeconds = 3.0f;
-
-    /** RFC 4122 version 4 UUID; the server rejects other Idempotency-Key formats. */
+    /** The line request ID must be a version 4 UUID. */
     FString MakeUuidV4()
     {
         FGuid Guid = FGuid::NewGuid();
@@ -133,12 +130,7 @@ void UNpcifyCharacterComponent::SendCreateConversationRequest(const FString& Fol
     HttpRequest->SetVerb(TEXT("POST"));
     HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
     HttpRequest->SetHeader(TEXT("Accept"), TEXT("application/vnd.npcify.performance"));
-    if (!Token.empty())
-    {
-        const FString TokenStr = UTF8_TO_TCHAR(Token.c_str());
-        HttpRequest->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("Bearer %s"), *TokenStr));
-        HttpRequest->SetHeader(TEXT("X-API-Token"), TokenStr);
-    }
+    SetNpcifyRequestAuth(HttpRequest, Token);
     HttpRequest->SetContentAsString(SerializeJson(Body));
 
     TWeakObjectPtr<UNpcifyCharacterComponent> WeakThis(this);
@@ -188,149 +180,20 @@ void UNpcifyCharacterComponent::SendTurnRequest(const FString& ConversationIdStr
 {
     // The character thinks until the reply of its newest request plays or fails.
     const uint64_t Request = Runtime->BeginTurnRequest();
-    if (!WantsLiveMotion() && !WantsStreamReplies())
-    {
-        SendCreateStagingRequest(ConversationIdStr, Message, MakeUuidV4(), 0, false, false, Request);
-        return;
-    }
-    // The streamed reply and the live motion frames arrive on the conversation stream while the
-    // server makes the turn: use them only when the stream has joined the conversation.
-    if (StreamSocket.IsValid() && StreamSocket->IsJoined(ConversationIdStr))
-    {
-        SendCreateStagingRequest(ConversationIdStr, Message, MakeUuidV4(), 0, WantsLiveMotion(), WantsStreamReplies(), Request);
-        return;
-    }
-    if (StreamJoinGivenUp == ConversationIdStr ||
-        (StreamSocket.IsValid() &&
-            (StreamSocket->IsFailing(ConversationIdStr) || StreamSocket->IsRefused(ConversationIdStr))))
-    {
-        // A join that is known to fail: the reply plays after its HTTP result, with prepared
-        // clips, while the socket reconnects in the background.
-        SendCreateStagingRequest(ConversationIdStr, Message, MakeUuidV4(), 0, false, false, Request);
-        return;
-    }
-    TWeakObjectPtr<UNpcifyCharacterComponent> WeakThis(this);
-    const int32 Generation = ConversationGeneration;
-    const TSharedRef<bool> bSent = MakeShared<bool>(false);
-    const TFunction<void(bool)> Send = [WeakThis, ConversationIdStr, Message, Generation, bSent, Request](bool bJoined)
-    {
-        if (*bSent)
-        {
-            return;
-        }
-        *bSent = true;
-        if (!WeakThis.IsValid() || WeakThis->ConversationGeneration != Generation || !WeakThis->Runtime.IsValid())
-        {
-            return;
-        }
-        if (!bJoined)
-        {
-            WeakThis->StreamJoinGivenUp = ConversationIdStr;
-        }
-        WeakThis->SendCreateStagingRequest(
-            ConversationIdStr,
-            Message,
-            MakeUuidV4(),
-            0,
-            bJoined && WeakThis->WantsLiveMotion(),
-            bJoined && WeakThis->WantsStreamReplies(),
-            Request);
-    };
-    JoinConversationStream(ConversationIdStr, Send);
-    // A turn waits a few seconds for the stream at most; the join goes on in the background.
-    FTSTicker::GetCoreTicker().AddTicker(
-        FTickerDelegate::CreateLambda([Send](float)
-        {
-            Send(false);
-            return false;
-        }),
-        TurnJoinWaitSeconds
-    );
-}
-
-void UNpcifyCharacterComponent::SendCreateStagingRequest(
-    const FString& ConversationIdStr,
-    const FString& Message,
-    const FString& IdempotencyKey,
-    int32 Attempt,
-    bool bWithLiveMotion,
-    bool bStreamed,
-    uint64_t Request
-)
-{
-    // Retries reuse the key, so the server runs the turn once.
-    const FString Key = IdempotencyKey.IsEmpty() ? MakeUuidV4() : IdempotencyKey;
-    if (Attempt == 0 && bStreamed)
-    {
-        // The server uses the Idempotency-Key as the task ID of the stream events.
-        Runtime->BeginStreamTurn(TCHAR_TO_UTF8(*Key), Request);
-    }
-    const std::string BaseUrl = Runtime->GetOptions().BaseUrl;
-    const std::string Token = Runtime->GetOptions().ResolvedToken();
-    const std::string MemoryId = ResolveMemoryIdentifier();
-    // Same JSON body as the Web and Unity SDKs; the response is NPCP.
-    TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
-    Body->SetStringField(TEXT("content"), Message);
-    Body->SetBoolField(TEXT("silent"), false);
-    Body->SetBoolField(TEXT("incrementalPlayback"), true);
-    const FString ParentStagingId = UTF8_TO_TCHAR(Runtime->GetActiveStagingId().c_str());
-    if (ParentStagingId.IsEmpty()) Body->SetField(TEXT("parentStagingId"), MakeShared<FJsonValueNull>());
-    else Body->SetStringField(TEXT("parentStagingId"), ParentStagingId);
-    if (MemoryId.empty()) Body->SetField(TEXT("memoryIdentifier"), MakeShared<FJsonValueNull>());
-    else Body->SetStringField(TEXT("memoryIdentifier"), UTF8_TO_TCHAR(MemoryId.c_str()));
-    // Always send the list: without it the server uses the capabilities of the conversation.
-    TArray<TSharedPtr<FJsonValue>> Capabilities;
-    if (bWithLiveMotion)
-    {
-        Capabilities.Add(MakeShared<FJsonValueString>(UTF8_TO_TCHAR(Npcify::FNpcifyMotionFrames::Capability)));
-    }
-    Body->SetArrayField(TEXT("capabilities"), Capabilities);
-
-    const FString Url = FString::Printf(
-        TEXT("%s/conversations/%s/stagings"),
-        UTF8_TO_TCHAR(BaseUrl.c_str()),
-        *ConversationIdStr
-    );
-
-    TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
-    HttpRequest->SetURL(Url);
-    HttpRequest->SetVerb(TEXT("POST"));
-    HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
-    HttpRequest->SetHeader(TEXT("Accept"), TEXT("application/vnd.npcify.performance"));
-    HttpRequest->SetHeader(TEXT("Idempotency-Key"), Key);
-    if (!Token.empty())
-    {
-        const FString TokenStr = UTF8_TO_TCHAR(Token.c_str());
-        HttpRequest->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("Bearer %s"), *TokenStr));
-        HttpRequest->SetHeader(TEXT("X-API-Token"), TokenStr);
-    }
-    HttpRequest->SetContentAsString(SerializeJson(Body));
+    JoinConversationStream(ConversationIdStr, nullptr);
+    const bool bStreamed = WantsStreamReplies();
+    const std::string TaskId = TCHAR_TO_UTF8(*MakeUuidV4());
+    if (bStreamed) Runtime->BeginStreamTurn(TaskId, Request);
 
     TWeakObjectPtr<UNpcifyCharacterComponent> WeakThis(this);
     const int32 Generation = ConversationGeneration;
-    HttpRequest->OnProcessRequestComplete().BindLambda(
-        [WeakThis, ConversationIdStr, Message, Key, Attempt, Generation, bWithLiveMotion, bStreamed, Request](
-            FHttpRequestPtr,
-            FHttpResponsePtr Response,
-            bool bConnectedSuccessfully
-        )
+    StreamSocket->Player.Send(TCHAR_TO_UTF8(*ConversationIdStr), TaskId, TCHAR_TO_UTF8(*Message),
+        Runtime->GetActiveStagingId(), ResolveMemoryIdentifier(), WantsLiveMotion(),
+        [WeakThis, TaskId, Generation, bStreamed, Request](const std::vector<uint8_t>& Bytes, const std::string& Error)
         {
-            if (!WeakThis.IsValid() || WeakThis->ConversationGeneration != Generation) return;
+            if (!WeakThis.IsValid() || WeakThis->ConversationGeneration != Generation || !WeakThis->Runtime.IsValid()) return;
             UNpcifyCharacterComponent* Self = WeakThis.Get();
-            const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
-            const bool bTransient = !bConnectedSuccessfully || Code == 409 || Code == 502 || Code == 503 || Code == 504;
-            if (bTransient && Attempt < 2)
-            {
-                if (bStreamed)
-                {
-                    // The server can run the turn again; the start event of the rerun can be lost.
-                    Self->Runtime->NoteTurnRetry(TCHAR_TO_UTF8(*Key));
-                }
-                Self->SendCreateStagingRequest(ConversationIdStr, Message, Key, Attempt + 1, bWithLiveMotion, bStreamed, Request);
-                return;
-            }
-            const std::string TaskId = TCHAR_TO_UTF8(*Key);
-            if (!bConnectedSuccessfully || !Response.IsValid() || !EHttpResponseCodes::IsOk(Code))
+            if (!Error.empty())
             {
                 // A reply that the stream delivered completely plays on.
                 if (bStreamed && Self->Runtime->HandleTurnFailure(TaskId))
@@ -338,13 +201,11 @@ void UNpcifyCharacterComponent::SendCreateStagingRequest(
                     return;
                 }
                 Self->Runtime->EndTurnRequest(Request);
-                Self->OnError.Broadcast(DescribeHttpFailure(TEXT("Npcify staging request failed"), Response));
+                Self->OnError.Broadcast(UTF8_TO_TCHAR(Error.c_str()));
                 return;
             }
             try
             {
-                const TArray<uint8>& Content = Response->GetContent();
-                std::vector<uint8_t> Bytes(Content.GetData(), Content.GetData() + Content.Num());
                 const Npcify::FStagingResultPayload Staging = Npcify::FNpcifySchemaMapper::DecodeStaging(Bytes);
                 // The stream plays the reply already (the result only completes it), or a newer
                 // reply plays: the runtime keeps the active staging of the conversation.
@@ -368,5 +229,4 @@ void UNpcifyCharacterComponent::SendCreateStagingRequest(
             }
         }
     );
-    HttpRequest->ProcessRequest();
 }

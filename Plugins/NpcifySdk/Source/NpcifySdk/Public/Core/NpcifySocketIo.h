@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/NpcifyProtocol.h"
+#include "Core/NpcifyPlayerSession.h"
 
 #include <cstdint>
 #include <deque>
@@ -66,6 +67,8 @@ namespace Npcify
     public:
         explicit FNpcifyConversationSession(std::string InApiToken);
 
+        /** Owned by the engine adapter across reconnects. */
+        FNpcifyPlayerSession* Player = nullptr;
         std::function<void(const std::string&)> SendText;
         /** Sends one binary message: the attachment of a binary event (sight frames). */
         std::function<void(const std::vector<uint8_t>&)> SendBinary;
@@ -119,9 +122,11 @@ namespace Npcify
         int64_t GetPingTimeoutMs() const { return PingTimeoutMs; }
 
     private:
+        friend class FNpcifyPlayerSession;
         struct FBinaryEvent
         {
             std::string Name;
+            std::string LineHeader;
             int Expected = 0;
             std::vector<std::vector<uint8_t>> Parts;
         };

@@ -356,7 +356,7 @@ namespace Npcify
         }
         if (EventInt(Event, "chunkIndex", -1) != Stream.NextIndex || Bytes.empty())
         {
-            // A missed chunk: this speech plays the stored audio of the HTTP result.
+            // A missed chunk: this speech plays the stored audio of the line result.
             BreakAudio(StreamId);
             return;
         }

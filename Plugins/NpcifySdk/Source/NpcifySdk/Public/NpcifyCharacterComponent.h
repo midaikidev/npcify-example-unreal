@@ -494,17 +494,8 @@ private:
      */
     void PrepareAndPlayStaging(const Npcify::FStagingResultPayload& Staging, uint64_t PlaySequence = 0);
     void SendCreateConversationRequest(const FString& FollowUpMessage);
-    /** Requests a turn; for a streamed reply or live motion it joins the conversation stream first. */
+    /** Joins the conversation and sends a player line. */
     void SendTurnRequest(const FString& ConversationIdStr, const FString& Message);
-    void SendCreateStagingRequest(
-        const FString& ConversationIdStr,
-        const FString& Message,
-        const FString& IdempotencyKey,
-        int32 Attempt,
-        bool bWithLiveMotion,
-        bool bStreamed,
-        uint64_t Request
-    );
     /** The conversation stream: NpcifyCharacterComponentStream.cpp. */
     bool WantsStreamReplies() const;
     void JoinConversationStream(const FString& ConversationIdStr, TFunction<void(bool)> OnDone);
@@ -593,8 +584,6 @@ private:
     bool bSightEnabled = false;
     bool bSightBaked = false;
     FString LiveMotionPreparedConversation;
-    /** A turn stopped waiting for the stream of this conversation; later turns do not wait for it. */
-    FString StreamJoinGivenUp;
     /** The character's live motion switch from its info, once read. */
     bool bLiveMotionInfoKnown = false;
     bool bLiveMotionInEffect = false;
