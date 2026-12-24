@@ -15,8 +15,7 @@ FNpcifyConversationSocket::FNpcifyConversationSocket(const std::string& BaseUrl,
     , ApiToken(InApiToken)
 {
     TickHandle = FTSTicker::GetCoreTicker().AddTicker(
-        FTickerDelegate::CreateRaw(this, &FNpcifyConversationSocket::Tick),
-        0.25f
+        FTickerDelegate::CreateRaw(this, &FNpcifyConversationSocket::Tick)
     );
 }
 
@@ -137,6 +136,7 @@ void FNpcifyConversationSocket::Open()
     const TWeakPtr<FNpcifyConversationSocket> Weak = AsShared();
     Session = MakeUnique<Npcify::FNpcifyConversationSession>(ApiToken);
     Session->Player = &Player;
+    Session->Speech = &Voice.Stream;
     Session->SendText = [Weak](const std::string& Text)
     {
         const TSharedPtr<FNpcifyConversationSocket> Self = Weak.Pin();
@@ -290,6 +290,7 @@ void FNpcifyConversationSocket::Shutdown(bool bReconnect)
     Player.Disconnected();
     Session.Reset();
     BinaryBuffer.Reset();
+    Voice.Stream.Disconnected();
     FinishWaiters(false);
     // A lost connection loses the acknowledgements: the next frame joins again first.
     FinishSightFrames(Npcify::SightCodes::Disconnected, false);
@@ -307,9 +308,12 @@ void FNpcifyConversationSocket::Shutdown(bool bReconnect)
 
 bool FNpcifyConversationSocket::Tick(float)
 {
+    // A callback of the game can drop this socket.
+    const TSharedRef<FNpcifyConversationSocket> KeepAlive = AsShared();
     const double Now = FPlatformTime::Seconds();
     if (!RefusedConversationId.IsEmpty()) Player.Refuse(TCHAR_TO_UTF8(*RefusedConversationId));
     Player.Tick(Session.Get());
+    Voice.Stream.Tick(Session.Get(), static_cast<int64_t>(Now * 1000.0));
     if (SightWaits.Num() > 0)
     {
         FinishSightFrames(Npcify::SightCodes::Timeout, true);

@@ -1,5 +1,6 @@
 # Npcify Unreal SDK (`NpcifySdk`)
 
+<!-- public:start -->
 Unreal Engine 5 C++ & Blueprint plugin (`NpcifySdk.uplugin`) for embedding Npcify AI characters into Unreal Engine 5.3+ 3D games.
 
 ## Features
@@ -19,7 +20,7 @@ Unreal Engine 5 C++ & Blueprint plugin (`NpcifySdk.uplugin`) for embedding Npcif
 
 ## Installation
 
-Download the latest plugin archive from `https://npcify.ai/sdk/unreal/latest` (or a specific version from `https://npcify.ai/sdk/unreal/app/0.11.0`) and extract it into your Unreal project's `Plugins/NpcifySdk` directory:
+Download the latest plugin archive from `https://npcify.ai/sdk/unreal/latest` (or a specific version from `https://npcify.ai/sdk/unreal/app/0.13.0`) and extract it into your Unreal project's `Plugins/NpcifySdk` directory:
 
 ```bash
 mkdir -p Plugins/NpcifySdk
@@ -58,7 +59,7 @@ void AMyNpcCharacter::BeginPlay()
   audio before the block or the staging starts and decodes MPEG with the
   bundled [minimp3](https://github.com/lieff/minimp3) (CC0) into a
   `USoundWaveProcedural`. WAV and raw PCM bytes also play.
-- Since 0.11.0 all online turns use the [Actor Protocol](../../docs/actor-protocol.md).
+- Since 0.11.0 all online turns use the Actor Protocol.
   The shared C++ player keeps the request ID when it reconnects.
 - `ResetConversation()` stops speech and ignores late responses of the previous
   conversation. `OnConversationEnded` fires when the player picks an ending
@@ -77,8 +78,7 @@ void AMyNpcCharacter::BeginPlay()
 
 ## Streamed Replies
 
-Since 0.6.0 a reply plays while the server makes it, as in the Web SDK
-([streaming reply](../../docs/streaming_reply.md#engine-sdks)). The first
+Since 0.6.0 a reply plays while the server makes it, as in the Web SDK. The first
 dialogue block plays when its audio is complete; the next blocks follow without
 a gap and without a repeated block.
 
@@ -90,8 +90,7 @@ a gap and without a repeated block.
   result, a refusal (`ACTOR_LINE_TOO_LONG`, `ACTOR_LINE_REFUSED`,
   `ACTOR_ACCESS_DENIED`), a leave of the conversation (`ACTOR_SESSION_CLOSED`),
   or the time bounds of the Web SDK: 120 s from the send (`ACTOR_LINE_TIMEOUT`),
-  25 s for a refused connect or a busy turn
-  ([ADR 0018](../../docs/adr/0018-player-session-availability.md)).
+  25 s for a refused connect or a busy turn.
 - **Audio:** the speech of a block arrives as MP3 chunks. When the chunks of a
   block are complete, the block can start (minimp3 decodes it). The last block
   can play while the server still aligns its lip-sync: later revisions add to
@@ -135,8 +134,7 @@ a gap and without a repeated block.
 ## Voice Input
 
 The player can talk to the character when its owner turned voice input on
-(the STT tab of the character in the dashboard; see
-[voice input](../../docs/voice-input.md)). The microphone records while the
+(the STT tab of the character in the dashboard). The microphone records while the
 player holds a key or a button; at the release the recording goes to the
 server, and its text becomes the player's message. The component reads the
 character's info when the conversation starts; with voice input off,
@@ -181,15 +179,16 @@ listening fails with `OnError` and nothing is recorded or sent.
   ask for the microphone permission: on Android add `RECORD_AUDIO` and ask for
   it at run time, and on iOS set the microphone usage description in the
   project settings.
-- **Upload:** at the release the SDK sends one WAV file (16 kHz mono) to
-  `POST /conversations/:id/speech`, then the text as a turn. The server charges
-  the recognition to the character owner at the provider's price.
+- **Transport:** the audio streams on the conversation socket while the player
+  speaks, from 0.3 s on. When the stream gives no text (no connection, a
+  timeout, a refusal), the SDK sends the same recording as one WAV file to
+  `POST /conversations/:id/speech`. The server charges each recognition to the
+  character owner at the provider's price.
 
 ## Live Motion
 
 When the owner of a character turns **Live motion** on, the server generates
-the body motion of each reply and streams it as pose frames
-([real-time motion](../../docs/realtime-motion.md)). The component plays them
+the body motion of each reply and streams it as pose frames. The component plays them
 on the skeletal mesh of the owner; for any other character it keeps the
 prepared animation clips (`OnAnimationRequested`).
 
@@ -220,7 +219,7 @@ prepared animation clips (`OnAnimationRequested`).
 ## Appearance Variants
 
 A staging can change the character's appearance variant with a
-`switch_variant` tool call ([performance protocol](../../docs/performance-protocol.md)).
+`switch_variant` tool call.
 Give each variant a skeletal mesh in `VariantMeshes` (variant key to mesh). At a
 change the component sets that mesh on the primary skeletal mesh component
 (`SetSkeletalMeshAsset`), binds live motion to it and broadcasts
@@ -249,7 +248,7 @@ When the owner of a character turns **sight** on in its Vision tab, the
 character can see: the component sends frames of the game view on the
 conversation stream, the server describes each frame with the owner's vision
 provider, and the character reads the observations of the last 60 s in its
-next reply ([sight](../../docs/sight.md)). The owner pays each frame.
+next reply. The owner pays each frame.
 
 ```cpp
 Npc->OnSight.AddDynamic(this, &AMyGame::HandleSight); // const FNpcifySightObservation&
@@ -337,8 +336,7 @@ sets the panning.
 ## Blinks
 
 The face blinks as people do, by the rules of the Web SDK and the rendered
-video ([template-face playback](../../packages/vrm-renderer/README.md#template-face-playback),
-`Npcify::FNpcifyIdleBlinks`):
+video (`Npcify::FNpcifyIdleBlinks`):
 
 - The interval between two blinks is irregular: 3.2 s in the middle, 1.2 s at
   least, 9 s at most (about 17 blinks a minute). While the character speaks
@@ -399,15 +397,26 @@ A mesh without that data plays by the alias names of its morph targets.
 [midaikidev/npcify-example-unreal](https://github.com/midaikidev/npcify-example-unreal)
 is a third-person UE 5.8 game with a baked offline NPC and an online NPC. It
 imports the VRM models with VRM4U and has an RPG dialogue UI in C++.
+<!-- public:end -->
+
+## Internal documents
+
+For the maintainers of this repository (not on the website):
+
+- [Actor Protocol](../../docs/actor-protocol.md)
+- [Streaming reply](../../docs/streaming_reply.md#engine-sdks)
+- [ADR 0018: player session availability](../../docs/adr/0018-player-session-availability.md)
+- [Voice input](../../docs/voice-input.md)
+- [Real-time motion](../../docs/realtime-motion.md)
+- [Performance protocol](../../docs/performance-protocol.md)
+- [Sight](../../docs/sight.md)
+- [Template-face playback](../../packages/vrm-renderer/README.md#template-face-playback)
 
 ## Running Standalone C++ Tests
 
-The tests read fixtures from `packages/ts-shared/compat`; pass the repository
-root.
+Run them from the repository root; they read fixtures from
+`packages/ts-shared/compat`. The release runs the same script.
 
 ```bash
-c++ -std=c++17 -O2 -Iclients/ue-client/Source/NpcifySdk/Public \
-  clients/ue-client/Source/NpcifySdk/Private/Core/*.cpp \
-  clients/ue-client/Tests/*.cpp \
-  -lz -o /tmp/npcify-ue-tests && /tmp/npcify-ue-tests .
+CXX=c++ bash clients/ue-client/scripts/run-unit-tests.sh
 ```

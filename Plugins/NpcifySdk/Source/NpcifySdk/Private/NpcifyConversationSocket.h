@@ -4,6 +4,7 @@
 #include "Containers/Ticker.h"
 #include "Core/NpcifySight.h"
 #include "Core/NpcifySocketIo.h"
+#include "Core/NpcifyVoiceRecording.h"
 
 #include <memory>
 #include <string>
@@ -23,6 +24,8 @@ public:
     ~FNpcifyConversationSocket();
 
     Npcify::FNpcifyPlayerSession Player{"unreal"};
+    /** The recording of the player: its audio streams on this socket. */
+    Npcify::FNpcifyVoiceRecording Voice;
 
     /** A stream event of the joined conversation. */
     TFunction<void(const Npcify::FNpcifyMsgPackValue&)> OnStreamEvent;

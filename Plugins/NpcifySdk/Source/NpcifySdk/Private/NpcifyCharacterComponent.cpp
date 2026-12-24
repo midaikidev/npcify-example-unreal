@@ -34,7 +34,7 @@ void UNpcifyCharacterComponent::BeginPlay()
 
 void UNpcifyCharacterComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-    CancelListening();
+    DropListening();
     if (AudioComponent && AudioComponent->IsPlaying()) AudioComponent->Stop();
     // Late responses and waiting turns of this component must not run after EndPlay.
     ++ConversationGeneration;
@@ -351,6 +351,7 @@ void UNpcifyCharacterComponent::ResetConversation()
     EnsureInitialized();
     StopSpeaking();
     ++ConversationGeneration;
+    DropListening();
     StopSight();
     Runtime->ResetConversationState();
     if (StreamSocket.IsValid()) StreamSocket->Leave();
@@ -483,6 +484,7 @@ void UNpcifyCharacterComponent::RebuildRuntime()
     // A new endpoint or key needs a new conversation stream, and the requests of the old
     // runtime must not continue with it.
     ++ConversationGeneration;
+    DropListening();
     ResetSight();
     StreamSocket.Reset();
     LiveMotionPreparedConversation.Empty();

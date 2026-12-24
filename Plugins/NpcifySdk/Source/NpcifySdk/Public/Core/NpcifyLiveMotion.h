@@ -146,6 +146,8 @@ namespace Npcify
         bool Has(const std::string& StagingId) const;
         void Forget(const std::string& StagingId);
         void Clear();
+        /** The player interrupted the reply: drops all frames; the pose that shows blends out within Seconds. */
+        void Discard(double Seconds = 0.25);
         bool GetStats(const std::string& StagingId, FNpcifyLiveMotionStats& Out) const;
 
         /** Samples StagingId at Time seconds of its staging clock; Time below 0: no staging plays. */
@@ -193,6 +195,8 @@ namespace Npcify
         std::shared_ptr<const std::vector<float>> PoseValues;
         size_t PoseOffset = 0;
         double Weight = 0.0;
+        /** A shorter blend-out after Discard, until the weight is 0; below 0: none. */
+        double QuickBlendOut = -1.0;
     };
 
     /**

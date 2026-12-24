@@ -227,6 +227,38 @@ namespace Npcify
 
     double FNpcifyStagingPlayer::AvailableEnd() const
     {
+        const FStagingDialogueBlock* Block = GetCurrentBlock();
+        const FLiveAudio* Live = Block ? FindLiveAudio(*Block) : nullptr;
+        const double Limit = DialogueLimit();
+        return Live && !Live->bEnded ? std::min(Limit, ActiveStartedAt + Live->Seconds) : Limit;
+    }
+
+    const FNpcifyStagingPlayer::FLiveAudio* FNpcifyStagingPlayer::FindLiveAudio(const FStagingDialogueBlock& Block) const
+    {
+        const auto Found = Block.Audio.StreamId.empty() ? LiveAudio.end() : LiveAudio.find(Block.Audio.StreamId);
+        return Found == LiveAudio.end() ? nullptr : &Found->second;
+    }
+
+    void FNpcifyStagingPlayer::SetLiveAudio(const std::string& StreamId, double Seconds, bool bEnded)
+    {
+        LiveAudio[StreamId] = FLiveAudio{Seconds, bEnded};
+        if (ActiveStaging)
+        {
+            RecomputeDuration();
+        }
+    }
+
+    void FNpcifyStagingPlayer::ForgetLiveAudio(const std::string& StreamId)
+    {
+        LiveAudio.erase(StreamId);
+        if (ActiveStaging)
+        {
+            RecomputeDuration();
+        }
+    }
+
+    double FNpcifyStagingPlayer::DialogueLimit() const
+    {
         if (!bStreamed)
         {
             return std::numeric_limits<double>::infinity();
@@ -265,6 +297,11 @@ namespace Npcify
 
     double FNpcifyStagingPlayer::BlockEnd(const FStagingDialogueBlock& Block) const
     {
+        if (const FLiveAudio* Live = FindLiveAudio(Block))
+        {
+            // The block cannot end before its voice: the end lies behind the limit of the clock.
+            return std::max(Block.EndTime, Block.StartTime + Live->Seconds + (Live->bEnded ? 0.0 : 0.001));
+        }
         // The estimated end of a pending block comes before the end of its complete audio; the
         // voice keeps playing, so the clock does too. Its final version ends it at its end time.
         if (!Block.bPending)

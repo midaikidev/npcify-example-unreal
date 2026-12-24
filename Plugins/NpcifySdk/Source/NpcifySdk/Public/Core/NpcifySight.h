@@ -26,6 +26,8 @@ namespace Npcify
     struct FSightLimits
     {
         static constexpr int MaxFrameBytes = 200 * 1024;
+        /** The server's limit for the long side of a frame. */
+        static constexpr int MaxFrameSide = 1280;
         static constexpr int CaptureWidth = 640;
         static constexpr int CaptureHeight = 360;
         /** JPEG quality 70 (0.7 in the web SDK), then 50 once when the first JPEG is too large. */
@@ -62,6 +64,12 @@ namespace Npcify
         constexpr const char* SourceUnavailable = "SIGHT_SOURCE_UNAVAILABLE";
         /** The source ended: a destroyed render target or scene capture, or a closed viewport. */
         constexpr const char* SourceEnded = "SIGHT_SOURCE_ENDED";
+        /** A frame of the game's own pictures has no answer yet: one frame at a time. */
+        constexpr const char* FrameInFlight = "SIGHT_FRAME_IN_FLIGHT";
+        /** A perception frame, and the companion host session does not run (server or SDK). */
+        constexpr const char* PerceptionNotActive = "PERCEPTION_NOT_ACTIVE";
+        /** The platform has no provider for perception (server). */
+        constexpr const char* PerceptionNotConfigured = "PERCEPTION_NOT_CONFIGURED";
 
         /** The refusals that stop sight. The SDK skips the frame for other codes. */
         bool StopsSight(const std::string& Code);
@@ -84,9 +92,11 @@ namespace Npcify
         int64_t CapturedAt = 0;
         int Width = 0;
         int Height = 0;
-        /** "game" for a render of the game, "camera" for a webcam. */
+        /** "game" for a render of the game, "camera" for a webcam, "screen" for the computer's screen. */
         std::string Source;
         std::shared_ptr<const std::vector<uint8_t>> Jpeg;
+        /** The autonomous perception of a companion host (`perception: true`, docs/sight.md). */
+        bool bPerception = false;
 
         /** The JSON of the body, with the Socket.IO placeholder of the JPEG attachment. */
         std::string ToJson() const;

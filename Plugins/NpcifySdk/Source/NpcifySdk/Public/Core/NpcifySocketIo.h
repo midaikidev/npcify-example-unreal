@@ -1,7 +1,9 @@
 #pragma once
 
+#include "Core/NpcifyActorHost.h"
 #include "Core/NpcifyProtocol.h"
 #include "Core/NpcifyPlayerSession.h"
+#include "Core/NpcifySpeechStream.h"
 
 #include <cstdint>
 #include <deque>
@@ -32,8 +34,13 @@ namespace Npcify
     {
     public:
         static FNpcifySocketIoPacket Parse(const std::string& Text);
-        /** The CONNECT packet of the main namespace, with the API key as auth when there is one. */
+        /**
+         * The CONNECT packet of the main namespace with the credential as auth: an API key as
+         * `apiToken`, a user's client session (`npc_session_...`) as `sessionToken`.
+         */
         static std::string Connect(const std::string& ApiToken);
+        /** True for a user's client session token (`npc_session_...`): never sent as an API key. */
+        static bool IsSessionToken(const std::string& Token);
         /** An EVENT packet with one JSON argument and an acknowledgement ID (-1: none). */
         static std::string Event(const std::string& Name, const std::string& JsonArgument, int64_t AckId = -1);
         /** The first string of a JSON array: the event name of an event packet. */
@@ -69,6 +76,10 @@ namespace Npcify
 
         /** Owned by the engine adapter across reconnects. */
         FNpcifyPlayerSession* Player = nullptr;
+        /** An environment host of the Actor Protocol; owned by the engine adapter across reconnects. */
+        FNpcifyActorHostSession* Host = nullptr;
+        /** Streamed recognition (speech:*); owned by the engine adapter across reconnects. */
+        FNpcifySpeechStream* Speech = nullptr;
         std::function<void(const std::string&)> SendText;
         /** Sends one binary message: the attachment of a binary event (sight frames). */
         std::function<void(const std::vector<uint8_t>&)> SendBinary;
@@ -117,15 +128,20 @@ namespace Npcify
         bool IsRefused() const { return bRefused; }
         /** The conversation of the refusal: the one that the refusal names, else the one wanted then. */
         const std::string& GetRefusedConversationId() const { return RefusedConversationId; }
+        /** The message of a refused connection (a connect error), for example NATIVE_SESSION_INVALID. */
+        const std::string& GetRefusalReason() const { return RefusalReason; }
         bool IsJoined(const std::string& ConversationId) const;
         const std::string& GetConversationId() const { return ConversationId; }
         int64_t GetPingTimeoutMs() const { return PingTimeoutMs; }
 
     private:
         friend class FNpcifyPlayerSession;
+        friend class FNpcifyActorHostSession;
+        friend class FNpcifySpeechStream;
         struct FBinaryEvent
         {
             std::string Name;
+            /** The JSON of an actor event with attachments (actor:line_result, actor:command). */
             std::string LineHeader;
             int Expected = 0;
             std::vector<std::vector<uint8_t>> Parts;
@@ -142,6 +158,7 @@ namespace Npcify
         bool bConnected = false;
         bool bRefused = false;
         std::string RefusedConversationId;
+        std::string RefusalReason;
         bool bJoinPending = false;
         int64_t JoinAckId = -1;
         int64_t NextAckId = 0;

@@ -46,6 +46,9 @@ namespace Npcify
             {CameraUnavailable, "No camera is available."},
             {SourceUnavailable, "The sight source cannot be read."},
             {SourceEnded, "The video of sight ended."},
+            {FrameInFlight, "The last frame has no answer yet."},
+            {PerceptionNotActive, "The companion host session does not run."},
+            {PerceptionNotConfigured, "Perception is not available on this server."},
         };
         for (const std::pair<const char*, const char*>& Entry : Messages)
         {
@@ -64,6 +67,7 @@ namespace Npcify
             ",\"width\":" + std::to_string(Width) +
             ",\"height\":" + std::to_string(Height) +
             ",\"source\":" + FNpcifySocketIo::JsonString(Source) +
+            (bPerception ? ",\"perception\":true" : "") +
             ",\"jpeg\":{\"_placeholder\":true,\"num\":0}}";
     }
 

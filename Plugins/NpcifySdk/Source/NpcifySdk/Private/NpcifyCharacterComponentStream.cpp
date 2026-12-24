@@ -53,6 +53,14 @@ void UNpcifyCharacterComponent::JoinConversationStream(const FString& Conversati
                 WeakThis->HandleSightObservation(Json);
             }
         };
+        StreamSocket->Voice.OnText = [WeakThis](const std::string& Text)
+        {
+            if (WeakThis.IsValid()) WeakThis->CompleteListening(UTF8_TO_TCHAR(Text.c_str()));
+        };
+        StreamSocket->Voice.OnUpload = [WeakThis](const std::vector<uint8_t>& Wav)
+        {
+            if (WeakThis.IsValid()) WeakThis->SendSpeechRequest(TArray<uint8>(Wav.data(), static_cast<int32>(Wav.size())));
+        };
     }
     StreamSocket->Join(ConversationIdStr, MoveTemp(OnDone));
 }

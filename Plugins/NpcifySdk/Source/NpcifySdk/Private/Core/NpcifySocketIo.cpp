@@ -164,7 +164,15 @@ namespace Npcify
             return "40";
         }
         const size_t Last = ApiToken.find_last_not_of(" \t\r\n");
-        return "40{\"apiToken\":" + JsonString(ApiToken.substr(First, Last - First + 1)) + "}";
+        const std::string Token = ApiToken.substr(First, Last - First + 1);
+        // A client session of a native client is a login, never an API key.
+        return std::string("40{\"") + (IsSessionToken(Token) ? "sessionToken" : "apiToken") + "\":" + JsonString(Token) + "}";
+    }
+
+    bool FNpcifySocketIo::IsSessionToken(const std::string& Token)
+    {
+        const size_t First = Token.find_first_not_of(" \t\r\n");
+        return First != std::string::npos && Token.compare(First, 12, "npc_session_") == 0;
     }
 
     std::string FNpcifySocketIo::Event(const std::string& Name, const std::string& JsonArgument, int64_t AckId)
@@ -424,6 +432,8 @@ namespace Npcify
             return false;
         case 3:
             if (Player && Player->Ack(Packet.AckId, Packet.Json)) return true;
+            if (Host && Host->Ack(Packet.AckId, Packet.Json)) return true;
+            if (Speech && Speech->Ack(Packet.AckId, Packet.Json)) return true;
             if (Packet.AckId >= 0 && Packet.AckId != JoinAckId && OnAck)
             {
                 OnAck(Packet.AckId, Packet.Json);
@@ -445,19 +455,24 @@ namespace Npcify
             }
             return true;
         case 4:
+        {
+            const std::string Reason = FNpcifySocketIo::ReadStringField(Packet.Json, "message");
+            RefusalReason = Reason;
             if (OnLog)
             {
-                const std::string Reason = FNpcifySocketIo::ReadStringField(Packet.Json, "message");
                 OnLog("The conversation stream refused the connection: " + (Reason.empty() ? std::string("no reason") : Reason));
             }
             Refuse(ConversationId);
             return false;
+        }
         case 2:
         {
             const std::string EventName = FNpcifySocketIo::ReadEventName(Packet.Json);
-            if (Player && EventName.compare(0, 6, "actor:") == 0)
+            if ((Player || Host) && EventName.compare(0, 6, "actor:") == 0)
             {
-                Player->Event(EventName, Packet.Json);
+                // Each session reads only the events of its own session ID.
+                if (Player) Player->Event(EventName, Packet.Json);
+                if (Host) Host->Event(EventName, Packet.Json);
                 return true;
             }
             if (EventName == "sight_observation")
@@ -499,7 +514,7 @@ namespace Npcify
         {
             FBinaryEvent Event;
             Event.Name = Packet.SocketType == 5 ? FNpcifySocketIo::ReadEventName(Packet.Json) : std::string();
-            if (Event.Name == "actor:line_result") Event.LineHeader = Packet.Json;
+            if (Event.Name == "actor:line_result" || Event.Name == "actor:command") Event.LineHeader = Packet.Json;
             Event.Expected = Packet.Attachments;
             if (Event.Expected <= 0)
             {
@@ -559,6 +574,11 @@ namespace Npcify
     void FNpcifyConversationSession::Dispatch(FBinaryEvent Binary)
     {
         const std::vector<std::vector<uint8_t>>& Parts = Binary.Parts;
+        if (Binary.Name == "actor:command" && !Binary.LineHeader.empty())
+        {
+            if (Host) Host->Event(Binary.Name, Binary.LineHeader, Parts);
+            return;
+        }
         if (Player && !Binary.LineHeader.empty() && Parts.size() == 1)
         {
             Player->Event(Binary.Name, Binary.LineHeader, Parts[0]);

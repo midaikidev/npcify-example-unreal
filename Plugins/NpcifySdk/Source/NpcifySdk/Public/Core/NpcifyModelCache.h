@@ -67,9 +67,9 @@ namespace Npcify
     {
     public:
         /**
-         * The key of a signed storage URL: scheme, host, port and path, without the query and
-         * the fragment. The path is the storage object key, which the server changes when the
-         * owner changes the model. "" when the URL is not http(s).
+         * The key of an address: scheme, host, port, path and query, without the fragment. A signed
+         * storage URL has no query in its key: its path is the storage object key, which the server
+         * changes when the owner changes the model. "" when the URL is not http(s).
          */
         static std::string FromUrl(const std::string& Url);
         static std::string HostOf(const std::string& Url);

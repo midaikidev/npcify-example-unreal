@@ -95,10 +95,28 @@ namespace Npcify
         FBakedReplyResult ReplyBaked(const std::string& OptionLabel, const std::string& ParentStagingId = "");
 
         void PlayStaging(const FStagingResultPayload& Staging);
+        /** Gets the stored live motion of a staging, when its frames did not come live. */
+        void LoadStoredMotion(const std::string& StagingId, const FStagingMotionTrack& Track);
         /** Forgets the conversation IDs and the reply options of the last staging. */
         void ResetConversationState();
         /** Stops the speech that plays; a streamed reply that plays does not continue. */
         void StopSpeaking();
+
+        /**
+         * Holds the staging clock, the visemes and the live motion of the speech that plays
+         * (an actor host's `pause`). OnPlaybackPaused tells the engine to hold its audio.
+         * A paused runtime still starts a new reply, paused.
+         */
+        void PausePlayback();
+        void ResumePlayback();
+        bool IsPlaybackPaused() const { return bPlaybackPaused; }
+        /** The engine holds (true) or continues (false) the audio of the current block. */
+        std::function<void(bool bPaused)> OnPlaybackPaused;
+        /**
+         * True while a reply plays or waits to play: the staging player plays, a streamed reply
+         * plays or waits for its end, or a streamed turn waits for its first block.
+         */
+        bool IsPlaybackActive() const;
 
         /**
          * Replies that play while they stream (docs/streaming_reply.md), in
@@ -117,6 +135,17 @@ namespace Npcify
         void EndTurnRequest(uint64_t Sequence);
         /** Sequence: the order from BeginTurnRequest (0: a new order). */
         void BeginStreamTurn(const std::string& TaskId, uint64_t Sequence = 0);
+        /** Forgets a streamed turn: it stops, or it does not start to play. */
+        void CancelStreamTurn(const std::string& TaskId);
+        /**
+         * The voice of a stream can play before it is complete: Seconds of it are there. The clock of
+         * the reply waits at that place until more comes or bEnded.
+         */
+        void SetLiveAudio(const std::string& TaskId, const std::string& StreamId, double Seconds, bool bEnded);
+        /** The block of the stream did not start, and its voice does not come. */
+        void DropLiveAudio(const std::string& TaskId, const std::string& StreamId);
+        /** The first published block of a streamed turn that cannot play yet, or null. */
+        const FStagingDialogueBlock* FindBlockWithoutAudio(const std::string& TaskId) const;
         /** The turn request is sent again: the server can run the turn again under the same task ID. */
         void NoteTurnRetry(const std::string& TaskId);
         void HandleStreamEvent(const FNpcifyMsgPackValue& Event);
@@ -256,5 +285,6 @@ namespace Npcify
         float Volume = 1.0f;
         bool bMuted = false;
         bool bThinking = false;
+        bool bPlaybackPaused = false;
     };
 }

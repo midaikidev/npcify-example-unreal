@@ -1,4 +1,5 @@
 #include "Core/NpcifyApiClient.h"
+#include "Core/NpcifySocketIo.h"
 
 #include "Core/NpcifyJson.h"
 
@@ -57,7 +58,11 @@ namespace Npcify
         if (!Token.empty())
         {
             Headers["Authorization"] = "Bearer " + Token;
-            Headers["X-API-Token"] = Token;
+            // A user's client session is a login: it never goes in the API key header.
+            if (!FNpcifySocketIo::IsSessionToken(Token))
+            {
+                Headers["X-API-Token"] = Token;
+            }
         }
         return Headers;
     }

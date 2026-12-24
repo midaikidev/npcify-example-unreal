@@ -210,26 +210,7 @@ namespace Npcify
         }
         ActiveStagingId = Staging.StagingId;
         LastOptions = Staging.Options;
-        const FStagingMotionTrack& Track = Staging.Timeline.Motion;
-        if (Track.bValid && !LiveMotion.Has(Staging.StagingId))
-        {
-            // A replay plays its stored frames once they load; until then idle.
-            if (!Track.FramesData.empty())
-            {
-                try
-                {
-                    LiveMotion.Load(Staging.StagingId, Track, Track.FramesData);
-                }
-                catch (const std::exception& Error)
-                {
-                    if (OnError) OnError(Error.what());
-                }
-            }
-            else if (OnMotionTrackRequested)
-            {
-                OnMotionTrackRequested(Staging.StagingId, Track);
-            }
-        }
+        LoadStoredMotion(Staging.StagingId, Staging.Timeline.Motion);
         if (OnSpeechStart) OnSpeechStart(Staging);
         if (Generation != PlayGeneration)
         {
@@ -237,6 +218,30 @@ namespace Npcify
             return;
         }
         StagingPlayer.Play(Staging);
+    }
+
+    void FNpcifyCharacterRuntime::LoadStoredMotion(const std::string& StagingId, const FStagingMotionTrack& Track)
+    {
+        if (!Track.bValid || LiveMotion.Has(StagingId))
+        {
+            return;
+        }
+        // A replay plays its stored frames once they load; until then idle.
+        if (!Track.FramesData.empty())
+        {
+            try
+            {
+                LiveMotion.Load(StagingId, Track, Track.FramesData);
+            }
+            catch (const std::exception& Error)
+            {
+                if (OnError) OnError(Error.what());
+            }
+        }
+        else if (OnMotionTrackRequested)
+        {
+            OnMotionTrackRequested(StagingId, Track);
+        }
     }
 
     void FNpcifyCharacterRuntime::StopSpeaking()
@@ -292,8 +297,44 @@ namespace Npcify
         Expressions.ClearGaze();
     }
 
+    void FNpcifyCharacterRuntime::PausePlayback()
+    {
+        if (bPlaybackPaused) return;
+        bPlaybackPaused = true;
+        if (OnPlaybackPaused) OnPlaybackPaused(true);
+    }
+
+    void FNpcifyCharacterRuntime::ResumePlayback()
+    {
+        if (!bPlaybackPaused) return;
+        bPlaybackPaused = false;
+        if (OnPlaybackPaused) OnPlaybackPaused(false);
+    }
+
+    bool FNpcifyCharacterRuntime::IsPlaybackActive() const
+    {
+        if (StagingPlayer.IsPlaying() || PlayingTurn)
+        {
+            return true;
+        }
+        for (const std::shared_ptr<FNpcifyStreamTurn>& Turn : StreamTurns)
+        {
+            if (!Turn->IsStopped() && !Turn->IsPlaybackStarted())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void FNpcifyCharacterRuntime::Tick(double DeltaTimeSeconds, float FallbackAudioRms)
     {
+        if (bPlaybackPaused)
+        {
+            // The clocks of the speech hold; the mouth closes.
+            DeltaTimeSeconds = 0.0;
+            FallbackAudioRms = 0.0f;
+        }
         StagingPlayer.Tick(DeltaTimeSeconds, FallbackAudioRms);
         // Live motion follows the staging clock; no staging: blend back to idle.
         const FStagingResultPayload* Playing = StagingPlayer.IsPlaying() ? StagingPlayer.GetCurrentStaging() : nullptr;

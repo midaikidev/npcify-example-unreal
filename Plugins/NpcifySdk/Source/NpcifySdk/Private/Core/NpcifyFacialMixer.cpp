@@ -383,6 +383,18 @@ namespace Npcify
         WatchGaze(0.0f, 0.0f);
     }
 
+    void FNpcifyFacialMixer::SetExact(const std::map<std::string, float>& Weights)
+    {
+        AppliedWeights.clear();
+        for (const auto& Pair : Weights)
+        {
+            // A custom expression of a file is not a preset, also when its name is an alias.
+            const size_t Index = PresetIndex(Pair.first);
+            if (Index < NpcifyExpressionCount) AppliedWeights[CanonicalList[Index]] = Clamp01(Pair.second);
+        }
+        StoreAppliedList();
+    }
+
     void FNpcifyFacialMixer::Reset()
     {
         for (auto& Pair : Layers)

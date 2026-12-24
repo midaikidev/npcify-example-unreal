@@ -1,6 +1,7 @@
 #include "NpcifyCharacterComponent.h"
 
 #include "Core/NpcifyApiClient.h"
+#include "NpcifyConversationSocket.h"
 
 #include "AudioCapture.h"
 #include "Dom/JsonObject.h"
@@ -21,8 +22,9 @@
 #include <stdexcept>
 
 // Voice input of UNpcifyCharacterComponent (docs/voice-input.md): the microphone records while
-// the player holds PushToTalkKey, or until StopListening. The recording goes to
-// POST /conversations/:id/speech as one WAV file, and its text becomes the player's message.
+// the player holds PushToTalkKey, or until StopListening. The audio streams on the conversation
+// socket while the player speaks (Core/NpcifyVoiceRecording.h); without a text from there the
+// recording goes to POST /conversations/:id/speech. The text becomes the player's message.
 
 /** The microphone of one listening. The capture thread appends samples under the lock. */
 struct FNpcifyVoiceCapture
@@ -30,10 +32,8 @@ struct FNpcifyVoiceCapture
     TStrongObjectPtr<UAudioCapture> Capture;
     FAudioGeneratorHandle Handle;
     FCriticalSection Lock;
-    /** Interleaved samples of the whole recording. */
+    /** Interleaved samples since the last tick. */
     TArray<float> Samples;
-    /** Samples that the silence rule has not seen. */
-    TArray<float> Pending;
     int32 SampleRate = 0;
     int32 Channels = 0;
     TOptional<Npcify::FNpcifySilenceDetector> Silence;
@@ -93,7 +93,7 @@ namespace
         return FString::Printf(TEXT("%s (HTTP %d). %s"), *Prefix, Response->GetResponseCode(), *Message).TrimEnd();
     }
 
-    /** 30 seconds of 48 kHz stereo, the largest recording that the server takes after resampling. */
+    /** 30 seconds of 48 kHz stereo: the most that waits while the component does not tick. */
     constexpr int32 MaxCapturedSamples = 48000 * 2 * 31;
 }
 
@@ -283,12 +283,14 @@ bool UNpcifyCharacterComponent::StartListening(float MaxDurationSeconds, float E
                 if (State->Samples.Num() + NumSamples <= MaxCapturedSamples)
                 {
                     State->Samples.Append(InAudio, NumSamples);
-                    State->Pending.Append(InAudio, NumSamples);
                 }
             }
         }
     );
     Capture->StartCapturingAudio();
+    const FString ConversationIdStr = UTF8_TO_TCHAR(Runtime->GetConversationId().c_str());
+    JoinConversationStream(ConversationIdStr, nullptr);
+    StreamSocket->Voice.Start(Runtime->GetConversationId(), TCHAR_TO_UTF8(*SpeechLanguage.TrimStartAndEnd()));
     // A talk press is the player's intent to reply: warm up live motion.
     PrepareLiveMotion();
     ListeningMaxSeconds = FMath::Clamp(MaxDurationSeconds, 1.0f, Npcify::SpeechAudio::MaxDurationSeconds);
@@ -310,9 +312,18 @@ void UNpcifyCharacterComponent::CancelListening()
 {
     if (ListeningState == ENpcifyListeningState::Listening || ListeningState == ENpcifyListeningState::Starting)
     {
-        CloseMicrophone();
-        SetListeningState(ENpcifyListeningState::Idle);
+        DropListening();
     }
+}
+
+void UNpcifyCharacterComponent::DropListening()
+{
+    CloseMicrophone();
+    if (StreamSocket.IsValid())
+    {
+        StreamSocket->Voice.Cancel();
+    }
+    SetListeningState(ENpcifyListeningState::Idle);
 }
 
 void UNpcifyCharacterComponent::BeginPushToTalk()
@@ -378,33 +389,41 @@ void UNpcifyCharacterComponent::TickVoiceInput()
             }
         }
     }
-    if (ListeningState != ENpcifyListeningState::Listening || !VoiceCapture.IsValid())
+    if (ListeningState != ENpcifyListeningState::Listening)
     {
         return;
     }
-    if (VoiceCapture->Silence.IsSet())
-    {
-        TArray<float> Pending;
-        {
-            FScopeLock Lock(&VoiceCapture->Lock);
-            Pending = MoveTemp(VoiceCapture->Pending);
-            VoiceCapture->Pending.Reset();
-        }
-        const int32 Rate = FMath::Max(1, VoiceCapture->SampleRate);
-        if (Pending.Num() > 0 &&
-            VoiceCapture->Silence->Push(
-                Npcify::SpeechAudio::Level(Pending.GetData(), static_cast<size_t>(Pending.Num())),
-                static_cast<float>(Pending.Num()) / static_cast<float>(Rate * VoiceCapture->Channels)
-            ))
-        {
-            FinishListening();
-            return;
-        }
-    }
-    if (FPlatformTime::Seconds() - ListeningStartedAt >= ListeningMaxSeconds)
+    const bool bSpeechEnded = PumpMicrophone();
+    if (bSpeechEnded || FPlatformTime::Seconds() - ListeningStartedAt >= ListeningMaxSeconds)
     {
         FinishListening();
     }
+}
+
+bool UNpcifyCharacterComponent::PumpMicrophone()
+{
+    if (!VoiceCapture.IsValid())
+    {
+        return false;
+    }
+    TArray<float> Samples;
+    {
+        FScopeLock Lock(&VoiceCapture->Lock);
+        Samples = MoveTemp(VoiceCapture->Samples);
+        VoiceCapture->Samples.Reset();
+    }
+    if (Samples.Num() == 0)
+    {
+        return false;
+    }
+    const int32 Rate = VoiceCapture->SampleRate > 0 ? VoiceCapture->SampleRate : Npcify::SpeechAudio::SampleRate;
+    const int32 Frames = Samples.Num() / VoiceCapture->Channels;
+    StreamSocket->Voice.Push(Samples.GetData(), static_cast<size_t>(Frames), VoiceCapture->Channels, Rate);
+    return VoiceCapture->Silence.IsSet() &&
+        VoiceCapture->Silence->Push(
+            Npcify::SpeechAudio::Level(Samples.GetData(), static_cast<size_t>(Samples.Num())),
+            static_cast<float>(Frames) / static_cast<float>(Rate)
+        );
 }
 
 void UNpcifyCharacterComponent::SetListeningState(ENpcifyListeningState State)
@@ -431,36 +450,32 @@ void UNpcifyCharacterComponent::CloseMicrophone()
 
 void UNpcifyCharacterComponent::FinishListening()
 {
-    TArray<float> Samples;
-    int32 Rate = Npcify::SpeechAudio::SampleRate;
-    int32 Channels = 1;
-    if (VoiceCapture.IsValid())
-    {
-        FScopeLock Lock(&VoiceCapture->Lock);
-        Samples = MoveTemp(VoiceCapture->Samples);
-        Rate = VoiceCapture->SampleRate > 0 ? VoiceCapture->SampleRate : Rate;
-        Channels = VoiceCapture->Channels;
-    }
+    PumpMicrophone();
     CloseMicrophone();
     SetListeningState(ENpcifyListeningState::Recognizing);
-    const std::vector<int16_t> Pcm = Npcify::SpeechAudio::ToPcm16Mono16k(
-        Samples.GetData(),
-        static_cast<size_t>(Samples.Num()),
-        Channels,
-        Rate
-    );
     // Less than 100 ms is no speech: nothing is sent or charged.
-    if (Pcm.size() < static_cast<size_t>(Npcify::SpeechAudio::SampleRate / 10))
+    if (ListeningState == ENpcifyListeningState::Recognizing && !StreamSocket->Voice.Finish())
     {
-        SetListeningState(ENpcifyListeningState::Idle);
-        OnTranscript.Broadcast(FString(), false);
-        return;
+        CompleteListening(FString());
     }
-    const std::vector<uint8_t> Wav = Npcify::SpeechAudio::EncodeWav(Pcm);
-    SendSpeechRequest(TArray<uint8>(Wav.data(), static_cast<int32>(Wav.size())), bSendTranscript);
 }
 
-void UNpcifyCharacterComponent::SendSpeechRequest(TArray<uint8> Wav, bool bSend)
+void UNpcifyCharacterComponent::CompleteListening(const FString& Recognized)
+{
+    const FString Text = Recognized.TrimStartAndEnd();
+    const bool bSent = bSendTranscript && !Text.IsEmpty();
+    const int32 Generation = ConversationGeneration;
+    SetListeningState(ENpcifyListeningState::Idle);
+    if (ConversationGeneration != Generation) return;
+    const FString ConversationIdStr = UTF8_TO_TCHAR(Runtime->GetConversationId().c_str());
+    OnTranscript.Broadcast(Text, bSent);
+    if (bSent)
+    {
+        SendTurnRequest(ConversationIdStr, Text);
+    }
+}
+
+void UNpcifyCharacterComponent::SendSpeechRequest(TArray<uint8> Wav)
 {
     const std::string BaseUrl = Runtime->GetOptions().BaseUrl;
     const FString ConversationIdStr = UTF8_TO_TCHAR(Runtime->GetConversationId().c_str());
@@ -484,29 +499,23 @@ void UNpcifyCharacterComponent::SendSpeechRequest(TArray<uint8> Wav, bool bSend)
     TWeakObjectPtr<UNpcifyCharacterComponent> WeakThis(this);
     const int32 Generation = ConversationGeneration;
     Request->OnProcessRequestComplete().BindLambda(
-        [WeakThis, Generation, ConversationIdStr, bSend](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+        [WeakThis, Generation](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
         {
-            if (!WeakThis.IsValid()) return;
+            // The end of a conversation drops its listening.
+            if (!WeakThis.IsValid() || WeakThis->ConversationGeneration != Generation) return;
             UNpcifyCharacterComponent* Self = WeakThis.Get();
-            Self->SetListeningState(ENpcifyListeningState::Idle);
-            if (Self->ConversationGeneration != Generation) return;
             TSharedPtr<FJsonObject> Json;
             if (!bConnected || !Response.IsValid() || !EHttpResponseCodes::IsOk(Response->GetResponseCode()) ||
                 !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response->GetContentAsString()), Json) ||
                 !Json.IsValid())
             {
+                Self->SetListeningState(ENpcifyListeningState::Idle);
                 Self->OnError.Broadcast(DescribeFailure(TEXT("Npcify speech recognition failed"), Response));
                 return;
             }
             FString Text;
             Json->TryGetStringField(TEXT("text"), Text);
-            Text.TrimStartAndEndInline();
-            const bool bSent = bSend && !Text.IsEmpty();
-            Self->OnTranscript.Broadcast(Text, bSent);
-            if (bSent)
-            {
-                Self->SendTurnRequest(ConversationIdStr, Text);
-            }
+            Self->CompleteListening(Text);
         }
     );
     Request->ProcessRequest();

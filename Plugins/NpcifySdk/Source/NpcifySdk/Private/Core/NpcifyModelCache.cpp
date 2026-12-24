@@ -40,7 +40,7 @@ namespace Npcify
             Out += '"';
         }
 
-        std::string Lower(std::string Value)
+        std::string LowerCase(std::string Value)
         {
             std::transform(Value.begin(), Value.end(), Value.begin(), [](unsigned char C) {
                 return static_cast<char>(std::tolower(C));
@@ -78,7 +78,7 @@ namespace Npcify
 
         bool BodySays(const std::string& Body, const char* Text)
         {
-            return Lower(ReadBodyField(Body, "message")) == Lower(Text);
+            return LowerCase(ReadBodyField(Body, "message")) == LowerCase(Text);
         }
     }
 
@@ -286,6 +286,17 @@ namespace Npcify
         return Result;
     }
 
+    /** True for the query of a signed URL of S3, Google Cloud Storage, CloudFront or Azure Blob Storage. */
+    static bool IsSignature(const std::string& Query)
+    {
+        const std::string Text = LowerCase(Query);
+        const auto Has = [&Text](const std::string& Name) {
+            return Text.find("?" + Name + "=") != std::string::npos || Text.find("&" + Name + "=") != std::string::npos;
+        };
+        return Has("x-amz-signature") || Has("x-goog-signature") || (Has("sig") && Has("sv")) ||
+            (Has("signature") && (Has("awsaccesskeyid") || Has("googleaccessid") || Has("key-pair-id")));
+    }
+
     std::string FNpcifyAssetKeys::FromUrl(const std::string& Url)
     {
         const size_t SchemeEnd = Url.find("://");
@@ -293,7 +304,7 @@ namespace Npcify
         {
             return "";
         }
-        const std::string Scheme = Lower(Url.substr(0, SchemeEnd));
+        const std::string Scheme = LowerCase(Url.substr(0, SchemeEnd));
         if (Scheme != "http" && Scheme != "https")
         {
             return "";
@@ -322,7 +333,7 @@ namespace Npcify
         {
             Authority = Authority.substr(At + 1);
         }
-        Authority = Lower(Authority);
+        Authority = LowerCase(Authority);
         if (Authority.empty())
         {
             return "";
@@ -334,7 +345,13 @@ namespace Npcify
         {
             Authority.resize(Authority.size() - DefaultPort.size());
         }
-        return Scheme + "://" + Authority + Path;
+        // Another query can be another file. The query of a signed storage URL is only its signature.
+        std::string Query;
+        if (End < Url.size() && Url[End] == '?')
+        {
+            Query = Url.substr(End, Url.find('#', End) - End);
+        }
+        return Scheme + "://" + Authority + Path + (Query.size() < 2 || IsSignature(Query) ? std::string() : Query);
     }
 
     std::string FNpcifyAssetKeys::HostOf(const std::string& Url)

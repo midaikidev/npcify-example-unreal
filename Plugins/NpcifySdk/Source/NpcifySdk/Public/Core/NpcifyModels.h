@@ -17,6 +17,11 @@ namespace Npcify
         std::string ApiKey;
         std::string ApiToken;
         /**
+         * A signed-in user's client session of a native client (`npc_session_...`): HTTP
+         * `Authorization: Bearer` and Socket.IO `auth.sessionToken`. Use it or an API key, not both.
+         */
+        std::string SessionToken;
+        /**
          * Optional player memory identifier when SDK Player Memory is enabled on the character.
          * Non-empty identifiers isolate memories per player; empty maps to the character owner's
          * Dashboard -> Memory bucket.
@@ -27,7 +32,8 @@ namespace Npcify
 
         std::string ResolvedToken() const
         {
-            return !ApiToken.empty() ? ApiToken : ApiKey;
+            if (!ApiToken.empty()) return ApiToken;
+            return !ApiKey.empty() ? ApiKey : SessionToken;
         }
 
         static std::string NormalizeMemoryIdentifier(const std::string& Value)

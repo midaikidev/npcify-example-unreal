@@ -440,6 +440,30 @@ namespace Npcify
         Weight = 0.0;
     }
 
+    void FNpcifyLiveMotionPlayer::Discard(double Seconds)
+    {
+        std::unique_ptr<FTrack> Shown;
+        for (auto& Item : Tracks)
+        {
+            if (Item.second.get() == PoseTrack && Weight > 0.0)
+            {
+                Shown = std::move(Item.second);
+            }
+        }
+        if (!Shown)
+        {
+            Clear();
+            return;
+        }
+        Tracks.clear();
+        Order.clear();
+        QuickBlendOut = std::max(0.0, Seconds);
+        // Under no staging ID: no staging samples it again.
+        Shown->Frames.clear();
+        Tracks[""] = std::move(Shown);
+        Order.push_back("");
+    }
+
     bool FNpcifyLiveMotionPlayer::GetStats(const std::string& StagingId, FNpcifyLiveMotionStats& Out) const
     {
         const auto Found = Tracks.find(StagingId);
@@ -465,7 +489,16 @@ namespace Npcify
             }
         }
         const double Delta = std::max(0.0, DeltaSeconds);
-        Weight = Approach(Weight, bSampled ? 1.0 : 0.0, Delta, bSampled ? Options.BlendInSeconds : Options.BlendOutSeconds);
+        if (bSampled)
+        {
+            QuickBlendOut = -1.0;
+        }
+        const double BlendOut = QuickBlendOut >= 0.0 ? QuickBlendOut : Options.BlendOutSeconds;
+        Weight = Approach(Weight, bSampled ? 1.0 : 0.0, Delta, bSampled ? Options.BlendInSeconds : BlendOut);
+        if (Weight <= 0.0)
+        {
+            QuickBlendOut = -1.0;
+        }
         if (bSampled)
         {
             if (Track->Stats.FramesPlayed == 0)

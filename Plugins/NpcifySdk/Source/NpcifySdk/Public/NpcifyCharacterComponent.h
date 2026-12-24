@@ -212,7 +212,7 @@ public:
     UFUNCTION(BlueprintCallable, Category="Npcify|Voice Input")
     bool StartListening(float MaxDurationSeconds = 30.0f, float EndOnSilenceSeconds = 0.0f, bool bSend = true);
 
-    /** Ends the recording and sends it for recognition. */
+    /** Ends the recording; its text follows with OnTranscript. */
     UFUNCTION(BlueprintCallable, Category="Npcify|Voice Input")
     void StopListening();
 
@@ -531,8 +531,15 @@ private:
     void TickVoiceInput();
     void SetListeningState(ENpcifyListeningState State);
     void CloseMicrophone();
+    /** Gives the new samples to the recording; true when the silence rule ends the speech. */
+    bool PumpMicrophone();
     void FinishListening();
-    void SendSpeechRequest(TArray<uint8> Wav, bool bSend);
+    /** Uploads a recording that the conversation socket gave no text for. */
+    void SendSpeechRequest(TArray<uint8> Wav);
+    /** The recognized text of the recording, from the socket or from the upload. */
+    void CompleteListening(const FString& Recognized);
+    /** Discards the recording and its recognition. */
+    void DropListening();
 
     UPROPERTY(Transient)
     TArray<USkeletalMeshComponent*> SkeletalMeshes;

@@ -132,6 +132,8 @@ namespace Npcify
 
         void SetEmotion(const std::string& ExpressionName, float Weight = 1.0f);
         void ClearEmotion();
+        /** The cues of PlayCue end; the face goes back smoothly. */
+        void EndCues() { ActiveCues.clear(); }
 
         void PlayCue(
             const std::string& ExpressionName,
@@ -161,6 +163,8 @@ namespace Npcify
         void ClearGaze();
 
         void Reset();
+        /** These weights at once, and 0 for the others. For a face that a file plays; do not call Update then. */
+        void SetExact(const std::map<std::string, float>& Weights);
         void Update(float DeltaTimeSeconds);
         float ResolveMorphTargetWeight01(const std::string& MorphTargetName) const;
 

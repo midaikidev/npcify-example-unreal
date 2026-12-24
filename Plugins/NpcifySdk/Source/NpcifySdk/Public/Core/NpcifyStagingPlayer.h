@@ -3,6 +3,7 @@
 #include "Core/NpcifyFacialMixer.h"
 #include "Core/NpcifyModels.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -59,6 +60,8 @@ namespace Npcify
          */
         bool IsWaitingForBlock() const { return bIsPlaying && bWaiting; }
         double GetTimeSeconds() const { return CurrentTimeSeconds; }
+        /** The time since the current block started. */
+        double GetBlockTimeSeconds() const { return std::max(0.0, CurrentTimeSeconds - ActiveStartedAt); }
         double GetDurationSeconds() const { return TotalDurationSeconds; }
         const FStagingResultPayload* GetCurrentStaging() const { return ActiveStaging.get(); }
         const FStagingDialogueBlock* GetCurrentBlock() const;
@@ -83,7 +86,23 @@ namespace Npcify
         void Stop();
         void Tick(double DeltaTimeSeconds, float FallbackAudioRms = 0.0f);
 
+        /**
+         * The voice of a stream still arrives, and Seconds of it can play: the clock stops there. After
+         * bEnded the block plays to the end of its voice. It stays for the next staging.
+         */
+        void SetLiveAudio(const std::string& StreamId, double Seconds, bool bEnded);
+        void ForgetLiveAudio(const std::string& StreamId);
+        void ClearLiveAudio() { LiveAudio.clear(); }
+
     private:
+        struct FLiveAudio
+        {
+            double Seconds = 0.0;
+            bool bEnded = false;
+        };
+
+        const FLiveAudio* FindLiveAudio(const FStagingDialogueBlock& Block) const;
+        double DialogueLimit() const;
         void Start(std::shared_ptr<const FStagingResultPayload> Staging, bool bInStreamed, size_t InReadyBlocks, bool bComplete);
         void RecomputeDuration();
         void DispatchDueToolCalls(const FStagingTimeline& Timeline, double ElapsedSeconds);
@@ -122,6 +141,8 @@ namespace Npcify
         double LastEndedAt = 0.0;
         /** The lengths in seconds of the decoded audio of blocks, by block ID. */
         std::map<std::string, double> AudioLengths;
+        /** The voices that arrive while they play, by stream ID. */
+        std::map<std::string, FLiveAudio> LiveAudio;
         int NextCharIndex = 0;
         double CurrentTimeSeconds = 0.0;
         double TotalDurationSeconds = 0.0;

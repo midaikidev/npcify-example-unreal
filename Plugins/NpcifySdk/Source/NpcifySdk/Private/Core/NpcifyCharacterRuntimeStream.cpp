@@ -44,6 +44,45 @@ namespace Npcify
         StreamTurns.push_back(std::make_shared<FNpcifyStreamTurn>(TaskId, Order));
     }
 
+    void FNpcifyCharacterRuntime::CancelStreamTurn(const std::string& TaskId)
+    {
+        const std::shared_ptr<FNpcifyStreamTurn> Turn = FindTurn(FNpcifyStreamTurn::NormalizeTaskId(TaskId));
+        if (Turn)
+        {
+            Turn->bRequestClosed = true;
+            EndTurn(Turn, ENpcifyTurnStop::Game);
+        }
+    }
+
+    void FNpcifyCharacterRuntime::SetLiveAudio(const std::string& TaskId, const std::string& StreamId, double Seconds, bool bEnded)
+    {
+        const std::shared_ptr<FNpcifyStreamTurn> Turn = FindTurn(FNpcifyStreamTurn::NormalizeTaskId(TaskId));
+        if (Turn)
+        {
+            StagingPlayer.SetLiveAudio(StreamId, Seconds, bEnded);
+            Turn->SetLiveStream(StreamId, true);
+            PumpTurn(Turn);
+        }
+    }
+
+    void FNpcifyCharacterRuntime::DropLiveAudio(const std::string& TaskId, const std::string& StreamId)
+    {
+        const std::shared_ptr<FNpcifyStreamTurn> Turn = FindTurn(FNpcifyStreamTurn::NormalizeTaskId(TaskId));
+        if (Turn)
+        {
+            StagingPlayer.ForgetLiveAudio(StreamId);
+            Turn->SetLiveStream(StreamId, false);
+            PumpTurn(Turn);
+        }
+    }
+
+    const FStagingDialogueBlock* FNpcifyCharacterRuntime::FindBlockWithoutAudio(const std::string& TaskId) const
+    {
+        const std::shared_ptr<FNpcifyStreamTurn> Turn = FindTurn(FNpcifyStreamTurn::NormalizeTaskId(TaskId));
+        const size_t Ready = Turn ? Turn->CountReadyBlocks() : 0;
+        return Turn && Ready < Turn->GetPayload()->Timeline.Dialogue.size() ? &Turn->GetPayload()->Timeline.Dialogue[Ready] : nullptr;
+    }
+
     void FNpcifyCharacterRuntime::NoteTurnRetry(const std::string& TaskId)
     {
         const std::shared_ptr<FNpcifyStreamTurn> Turn = FindTurn(FNpcifyStreamTurn::NormalizeTaskId(TaskId));

@@ -172,7 +172,7 @@ namespace Npcify
         Merge(FStagingTimeline(Result.Timeline));
         for (size_t Index = 0; Index < Published; ++Index)
         {
-            if (!HasPlayableAudio(Dialogue[Index]))
+            if (!HasPlayableAudio(Dialogue[Index]) && !IsLive(Dialogue[Index]))
             {
                 // Missed or failed live chunks: play the stored audio of the result.
                 Dialogue[Index].Audio = Result.Timeline.Dialogue[Index].Audio;
@@ -249,6 +249,7 @@ namespace Npcify
         ForgetAudioOf(Payload->Timeline.Dialogue);
         Requested.clear();
         Silent.clear();
+        LiveStreams.clear();
         Revision = 0;
         StopReason = ENpcifyTurnStop::None;
         bHasTimeline = false;
@@ -320,7 +321,24 @@ namespace Npcify
 
     bool FNpcifyStreamTurn::IsBlockReady(const FStagingDialogueBlock& Block) const
     {
-        return HasPlayableAudio(Block) || Silent.count(Block.Id) > 0;
+        return HasPlayableAudio(Block) || IsLive(Block) || Silent.count(Block.Id) > 0;
+    }
+
+    bool FNpcifyStreamTurn::IsLive(const FStagingDialogueBlock& Block) const
+    {
+        return Block.Audio.Type == "stream" && LiveStreams.count(Block.Audio.StreamId) > 0;
+    }
+
+    void FNpcifyStreamTurn::SetLiveStream(const std::string& StreamId, bool bPlayable)
+    {
+        if (bPlayable)
+        {
+            LiveStreams.insert(StreamId);
+        }
+        else
+        {
+            LiveStreams.erase(StreamId);
+        }
     }
 
     void FNpcifyStreamTurn::AdoptStagingId(const FNpcifyMsgPackValue& Event)
@@ -563,6 +581,14 @@ namespace Npcify
                 Block.Words = std::move(Grown.Words);
                 Block.Characters = std::move(Grown.Characters);
                 Block.bPending = Grown.bPending;
+            }
+            const FStagingAudioSource& NextAudio = Next.Dialogue[Index].Audio;
+            const auto Stream = Audio.find(Block.Audio.StreamId);
+            if (Block.Audio.Type == "stream" && !IsLive(Block) && NextAudio.Type != "stream" && !NextAudio.Url.empty() &&
+                Stream != Audio.end() && Stream->second.bBroken)
+            {
+                // The stored audio takes the place of a live stream that failed.
+                Block.Audio = NextAudio;
             }
         }
         for (size_t Index = Dialogue.size(); Index < Next.Dialogue.size(); ++Index)

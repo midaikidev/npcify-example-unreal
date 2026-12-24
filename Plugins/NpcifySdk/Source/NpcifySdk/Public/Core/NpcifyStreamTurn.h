@@ -124,6 +124,9 @@ namespace Npcify
         /** The stored audio of a block (empty: the download failed and the block plays without audio). */
         bool SetBlockAudio(const std::string& BlockId, const std::vector<uint8_t>& Bytes);
 
+        /** The block of a stream can play before its audio is complete (false: not any more). */
+        void SetLiveStream(const std::string& StreamId, bool bPlayable);
+
         /** Blocks whose stored audio must be downloaded, as (block ID, URL); each one is returned once. */
         std::vector<std::pair<std::string, std::string>> TakeAudioDownloads();
 
@@ -155,6 +158,7 @@ namespace Npcify
         };
 
         bool IsBlockReady(const FStagingDialogueBlock& Block) const;
+        bool IsLive(const FStagingDialogueBlock& Block) const;
         bool IsRerunPossible() const { return bRerunExpected && !bRequestClosed; }
         ENpcifyStreamChange ApplyWhileFailed(const std::string& Type, const FNpcifyMsgPackValue& Event);
         bool StartsRerun(int64_t Number, const FStagingTimeline& Timeline) const;
@@ -178,6 +182,8 @@ namespace Npcify
         /** Blocks whose stored audio was requested, and blocks that play without audio. */
         std::set<std::string> Requested;
         std::set<std::string> Silent;
+        /** Streams whose first part can play. */
+        std::set<std::string> LiveStreams;
         int64_t Revision = 0;
         ENpcifyTurnStop StopReason = ENpcifyTurnStop::None;
         bool bHasTimeline = false;
