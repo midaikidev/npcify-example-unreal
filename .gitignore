@@ -4,6 +4,13 @@ Intermediate/
 Saved/
 DerivedDataCache/
 Build/
+# The microphone settings of the macOS game
+!/Build/
+/Build/*
+!/Build/Mac/
+/Build/Mac/Resources/*
+!/Build/Mac/Resources/Info.Template.plist
+!/Build/Mac/Resources/Sandbox.Server.entitlements
 Plugins/*/Binaries/
 Plugins/*/Intermediate/
 .vs/

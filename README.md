@@ -11,8 +11,8 @@ the level:
 
 Walk to an NPC, press **E** and talk. The dialogue box works like a classic RPG:
 typewriter text with voice and lip-sync, numbered reply choices, and (for the
-online NPC) a free-text reply. The camera moves over the player's shoulder
-during a conversation.
+online NPC) a free-text reply or your own voice. The camera moves over the
+player's shoulder during a conversation.
 
 ![The level at the start](Docs/01-scene.jpg)
 
@@ -53,6 +53,7 @@ your actors.
 | Choose a reply | **1**–**9** or click |
 | Skip the current line | Space |
 | Type your own reply (online NPC) | Tab, then Enter |
+| Speak your own reply (online NPC) | Hold **V** while you speak |
 | Leave the conversation | **Q**, Esc (packaged game) or **×** |
 
 Esc stops Play In Editor, so use **Q** in the editor.
@@ -78,6 +79,15 @@ morph targets of the VRM model.
   (staged with the packaged game) and plays every reply from memory.
 - **Online NPC.** `CreateConversation()` and `Speak()` request each reply from
   the API. The component downloads the speech audio before the line starts.
+- **Voice input.** When the owner of the online character turns voice input on
+  in its STT tab, the player can hold **V** and speak while the reply choices
+  show. The game calls `BeginPushToTalk()` at the press and `EndPushToTalk()` at
+  the release. The component streams the microphone to the server while the
+  player speaks, so the text comes soon after the release, and sends it as the
+  player's message. A press shorter than 0.3 s sends nothing. The owner pays
+  each recognition. The operating system can ask for the microphone at the
+  first press. For a packaged macOS game, `Build/Mac/Resources/` has the
+  microphone description and the sandbox permission.
 - **Live motion.** When the owner of the online character turns **Live
   motion** on, the server generates the body motion of each reply and the
   component plays it over the baked idle animation with FK, on the VRM bones

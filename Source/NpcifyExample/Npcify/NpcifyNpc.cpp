@@ -42,6 +42,11 @@ FText ANpcifyNpc::GetModeLabel() const
 		: NSLOCTEXT("Npcify", "OnlineMode", "Online · API");
 }
 
+bool ANpcifyNpc::AllowsVoiceReply() const
+{
+	return Npcify->GetInputModes().Contains(ENpcifyInputMode::Voice);
+}
+
 void ANpcifyNpc::BeginPlay()
 {
 	Super::BeginPlay();
@@ -156,6 +161,9 @@ void ANpcifyNpc::EndConversation()
 {
 	bSightPending = false;
 	Npcify->StopSight();
+	// The player can hold the talk key while they leave.
+	Npcify->CancelListening();
+	Npcify->EndPushToTalk();
 	Npcify->StopSpeaking();
 	FaceTowards(nullptr);
 }

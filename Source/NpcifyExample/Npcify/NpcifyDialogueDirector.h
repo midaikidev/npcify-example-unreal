@@ -7,10 +7,12 @@
 class ACameraActor;
 class ANpcifyNpc;
 class UNpcifyDialogueWidget;
+enum class ENpcifyListeningState : uint8;
 
 /**
  * Finds the NPC near the player, shows the interaction prompt, and runs the
- * conversation: speech with typewriter text, then numbered reply choices.
+ * conversation: speech with typewriter text, then numbered reply choices, a typed
+ * reply or a spoken reply (hold V).
  */
 UCLASS()
 class NPCIFYEXAMPLE_API ANpcifyDialogueDirector : public AActor
@@ -45,6 +47,7 @@ private:
 		Waiting,
 		Speaking,
 		Choosing,
+		Listening,
 	};
 
 	void UpdateLabels();
@@ -53,8 +56,11 @@ private:
 	void UpdateCamera(float DeltaSeconds, bool bSnap);
 	void Open(ANpcifyNpc* Npc);
 	void SendReply(const FString& Message);
-	void EnterWaiting();
+	void EnterWaiting(const FString& InSentMessage = FString());
 	void EnterChoosing();
+	void EnterListening();
+	void SetReplyEnabled(bool bEnabled);
+	FText StatusText(const FText& Status) const;
 	void ShowError(const FString& Message);
 	void SetPlayerControl(bool bEnabled);
 	void ConfigureShoulderCamera();
@@ -75,6 +81,12 @@ private:
 	UFUNCTION()
 	void HandleConversationEnded();
 
+	UFUNCTION()
+	void HandleListeningState(ENpcifyListeningState State);
+
+	UFUNCTION()
+	void HandleTranscript(const FString& Text, bool bSent);
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ANpcifyNpc>> Npcs;
 
@@ -93,9 +105,10 @@ private:
 	EPhase Phase = EPhase::Exploring;
 	TArray<FString> Choices;
 	FString LastSpokenText;
-	FString PendingRetry;
-	bool bRetryOpens = false;
+	/** The player's message of the turn that runs. Empty: the conversation opens. */
+	FString SentMessage;
 	bool bEnding = false;
+	bool bReplyEnabled = false;
 	bool bPlayerConfigured = false;
 	bool bReplyWasFocused = false;
 };

@@ -68,6 +68,8 @@ public:
 	bool IsReady() const { return bReady; }
 	const FString& GetStatusMessage() const { return StatusMessage; }
 	bool AllowsCustomReply() const { return Mode == ENpcifyConnectionMode::OnlineApi; }
+	/** The player can speak a reply: the owner of the character turned voice input on (STT tab). */
+	bool AllowsVoiceReply() const;
 	FText GetModeLabel() const;
 
 	/** A point above the head for the name label and the interaction prompt. */

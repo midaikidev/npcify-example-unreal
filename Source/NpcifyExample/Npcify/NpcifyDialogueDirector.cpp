@@ -16,6 +16,7 @@ namespace
 {
 	const FString LeaveLabel = TEXT("Leave");
 	const FString RetryLabel = TEXT("Try again");
+	const FKey TalkKey = EKeys::V;
 	const FKey NumberKeys[] = {
 		EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five,
 		EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine,
@@ -143,8 +144,16 @@ void ANpcifyDialogueDirector::UpdateConversation(float DeltaSeconds)
 	UNpcifyCharacterComponent* Npcify = Active->Npcify;
 	if (Phase == EPhase::Waiting)
 	{
-		const FString Dots = FString::ChrN(1 + static_cast<int32>(GetWorld()->GetTimeSeconds() * 2.5f) % 3, TEXT('.'));
-		Widget->SetBody(FText::Format(NSLOCTEXT("Npcify", "Thinking", "{0} is thinking{1}"), Active->DisplayName, FText::FromString(Dots)));
+		const FText Thinking = StatusText(FText::Format(NSLOCTEXT("Npcify", "Thinking", "{0} is thinking"), Active->DisplayName));
+		Widget->SetBody(SentMessage.IsEmpty()
+			? Thinking
+			: FText::Format(INVTEXT("\u201C{0}\u201D\n{1}"), FText::FromString(SentMessage), Thinking));
+	}
+	else if (Phase == EPhase::Listening)
+	{
+		Widget->SetBody(StatusText(Npcify->GetListeningState() == ENpcifyListeningState::Recognizing
+			? NSLOCTEXT("Npcify", "Recognizing", "Recognizing")
+			: NSLOCTEXT("Npcify", "Listening", "Listening")));
 	}
 	else if (Phase == EPhase::Speaking)
 	{
@@ -156,6 +165,15 @@ void ANpcifyDialogueDirector::UpdateConversation(float DeltaSeconds)
 	if (Controller->WasInputKeyJustPressed(EKeys::Escape) || Controller->WasInputKeyJustPressed(EKeys::Q))
 	{
 		Close();
+		return;
+	}
+	if (!Controller->IsInputKeyDown(TalkKey))
+	{
+		// The release of the talk key. Without a press it does nothing.
+		Npcify->EndPushToTalk();
+	}
+	if (Phase == EPhase::Listening)
+	{
 		return;
 	}
 	const bool bReplyFocused = Widget->IsReplyFocused();
@@ -177,6 +195,13 @@ void ANpcifyDialogueDirector::UpdateConversation(float DeltaSeconds)
 	if (Controller->WasInputKeyJustPressed(EKeys::Tab))
 	{
 		Widget->FocusReply();
+	}
+	if (bReplyEnabled && Active->AllowsVoiceReply() && Controller->WasInputKeyJustPressed(TalkKey))
+	{
+		// Hold to talk: the SDK streams the microphone while the player speaks, and sends the
+		// recognised text as the player's message.
+		Npcify->BeginPushToTalk();
+		return;
 	}
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(NumberKeys); ++Index)
 	{
@@ -221,6 +246,8 @@ void ANpcifyDialogueDirector::Open(ANpcifyNpc* Npc)
 	Npc->Npcify->OnSpeechEnd.AddDynamic(this, &ANpcifyDialogueDirector::HandleSpeechEnd);
 	Npc->Npcify->OnError.AddDynamic(this, &ANpcifyDialogueDirector::HandleError);
 	Npc->Npcify->OnConversationEnded.AddDynamic(this, &ANpcifyDialogueDirector::HandleConversationEnded);
+	Npc->Npcify->OnListeningStateChanged.AddDynamic(this, &ANpcifyDialogueDirector::HandleListeningState);
+	Npc->Npcify->OnTranscript.AddDynamic(this, &ANpcifyDialogueDirector::HandleTranscript);
 	UpdateCamera(0.f, true);
 	GetPlayerController()->SetViewTargetWithBlend(DialogueCamera, 0.7f, VTBlend_Cubic);
 	SetPlayerControl(false);
@@ -238,6 +265,8 @@ void ANpcifyDialogueDirector::Close()
 	Active->Npcify->OnSpeechEnd.RemoveDynamic(this, &ANpcifyDialogueDirector::HandleSpeechEnd);
 	Active->Npcify->OnError.RemoveDynamic(this, &ANpcifyDialogueDirector::HandleError);
 	Active->Npcify->OnConversationEnded.RemoveDynamic(this, &ANpcifyDialogueDirector::HandleConversationEnded);
+	Active->Npcify->OnListeningStateChanged.RemoveDynamic(this, &ANpcifyDialogueDirector::HandleListeningState);
+	Active->Npcify->OnTranscript.RemoveDynamic(this, &ANpcifyDialogueDirector::HandleTranscript);
 	Active->Npcify->ResetConversation();
 	Active->EndConversation();
 	Active = nullptr;
@@ -261,14 +290,14 @@ void ANpcifyDialogueDirector::Choose(int32 Index)
 	}
 	if (Label == RetryLabel)
 	{
-		if (bRetryOpens)
+		if (SentMessage.IsEmpty())
 		{
 			EnterWaiting();
 			Active->BeginConversation();
 		}
 		else
 		{
-			SendReply(PendingRetry);
+			SendReply(FString(SentMessage));
 		}
 		return;
 	}
@@ -289,19 +318,37 @@ void ANpcifyDialogueDirector::SendReply(const FString& Message)
 	{
 		return;
 	}
-	PendingRetry = Message;
-	bRetryOpens = false;
-	EnterWaiting();
+	EnterWaiting(Message);
 	Active->Reply(Message);
 }
 
-void ANpcifyDialogueDirector::EnterWaiting()
+void ANpcifyDialogueDirector::EnterWaiting(const FString& InSentMessage)
 {
 	Phase = EPhase::Waiting;
-	bRetryOpens = true;
+	SentMessage = InSentMessage;
 	Widget->SetChoices({});
-	Widget->SetReplyEnabled(false);
+	SetReplyEnabled(false);
 	Widget->SetHint(NSLOCTEXT("Npcify", "HintWaiting", "Q  Leave"));
+}
+
+void ANpcifyDialogueDirector::EnterListening()
+{
+	Phase = EPhase::Listening;
+	Widget->SetChoices({});
+	SetReplyEnabled(false);
+	Widget->SetHint(NSLOCTEXT("Npcify", "HintListening", "Release V  Send    Q  Leave"));
+}
+
+void ANpcifyDialogueDirector::SetReplyEnabled(bool bEnabled)
+{
+	bReplyEnabled = bEnabled;
+	Widget->SetReplyEnabled(bEnabled);
+}
+
+FText ANpcifyDialogueDirector::StatusText(const FText& Status) const
+{
+	const FString Dots = FString::ChrN(1 + static_cast<int32>(GetWorld()->GetTimeSeconds() * 2.5f) % 3, TEXT('.'));
+	return FText::Format(INVTEXT("{0}{1}"), Status, FText::FromString(Dots));
 }
 
 void ANpcifyDialogueDirector::EnterChoosing()
@@ -315,10 +362,17 @@ void ANpcifyDialogueDirector::EnterChoosing()
 		Choices.Add(LeaveLabel);
 	}
 	Widget->SetChoices(Choices);
-	Widget->SetReplyEnabled(!bEnding);
-	Widget->SetHint(Active->AllowsCustomReply()
-		? NSLOCTEXT("Npcify", "HintChooseType", "1-9  Choose    Tab  Type    Q  Leave")
-		: NSLOCTEXT("Npcify", "HintChoose", "1-9  Choose    Q  Leave"));
+	SetReplyEnabled(!bEnding);
+	if (Active->AllowsVoiceReply())
+	{
+		Widget->SetHint(NSLOCTEXT("Npcify", "HintChooseTypeTalk", "1-9  Choose    Tab  Type    Hold V  Talk    Q  Leave"));
+	}
+	else
+	{
+		Widget->SetHint(Active->AllowsCustomReply()
+			? NSLOCTEXT("Npcify", "HintChooseType", "1-9  Choose    Tab  Type    Q  Leave")
+			: NSLOCTEXT("Npcify", "HintChoose", "1-9  Choose    Q  Leave"));
+	}
 }
 
 void ANpcifyDialogueDirector::ShowError(const FString& Message)
@@ -328,7 +382,7 @@ void ANpcifyDialogueDirector::ShowError(const FString& Message)
 	Widget->SetBody(FText::Format(NSLOCTEXT("Npcify", "Error", "The conversation stopped: {0}"), FText::FromString(Message)));
 	Choices = { RetryLabel, LeaveLabel };
 	Widget->SetChoices(Choices);
-	Widget->SetReplyEnabled(false);
+	SetReplyEnabled(false);
 }
 
 void ANpcifyDialogueDirector::HandleSpeechStart(const FString& StagingId, const FString& Text)
@@ -365,6 +419,11 @@ void ANpcifyDialogueDirector::HandleError(const FString& Message)
 	else
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Npcify demo: %s"), *Message);
+		if (Phase == EPhase::Choosing)
+		{
+			// For example no microphone. The player can still choose or type.
+			Widget->SetHint(FText::FromString(Message));
+		}
 	}
 }
 
@@ -372,6 +431,31 @@ void ANpcifyDialogueDirector::HandleConversationEnded()
 {
 	bEnding = true;
 	EnterChoosing();
+}
+
+void ANpcifyDialogueDirector::HandleListeningState(ENpcifyListeningState State)
+{
+	if (State == ENpcifyListeningState::Listening)
+	{
+		EnterListening();
+	}
+	else if (State == ENpcifyListeningState::Idle && Phase == EPhase::Listening)
+	{
+		// A transcript or an error follows, except after a press that was too short.
+		EnterChoosing();
+	}
+}
+
+void ANpcifyDialogueDirector::HandleTranscript(const FString& Text, bool bSent)
+{
+	if (bSent)
+	{
+		EnterWaiting(Text);
+	}
+	else
+	{
+		Widget->SetHint(NSLOCTEXT("Npcify", "HintNoSpeech", "No speech was heard"));
+	}
 }
 
 void ANpcifyDialogueDirector::SetPlayerControl(bool bEnabled)
