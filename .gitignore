@@ -8,6 +8,8 @@ Build/
 !/Build/
 /Build/*
 !/Build/Mac/
+/Build/Mac/*
+!/Build/Mac/Resources/
 /Build/Mac/Resources/*
 !/Build/Mac/Resources/Info.Template.plist
 !/Build/Mac/Resources/Sandbox.Server.entitlements
